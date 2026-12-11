@@ -11,7 +11,7 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
-use storage_monitor::{AppState, api, db, devices, secrets};
+use storage_monitor::{AppState, auth, db, devices, secrets};
 
 /// `clap` turns this struct into a command-line parser, including `--help`.
 #[derive(Parser)]
@@ -34,6 +34,11 @@ enum Command {
         #[arg(long, env = "THM_LISTEN", default_value = "127.0.0.1:8080")]
         listen: String,
     },
+    /// Create the first admin account (asks for name and password).
+    CreateAdmin,
+    /// Manage website users from the Pi (normally done on the website).
+    #[command(subcommand)]
+    User(UserCommand),
     /// Manage sensor devices and their API keys.
     #[command(subcommand)]
     Device(DeviceCommand),
@@ -42,6 +47,14 @@ enum Command {
         #[arg(long, env = "THM_LISTEN", default_value = "127.0.0.1:8080")]
         listen: String,
     },
+}
+
+#[derive(Subcommand)]
+enum UserCommand {
+    /// List all users.
+    List,
+    /// Give a user a new temporary password (for when the admin is locked out).
+    ResetPassword { username: String },
 }
 
 #[derive(Subcommand)]
@@ -83,15 +96,56 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve { listen } => {
-            let app = api::router(AppState::new(pool))
+            let app = storage_monitor::app(AppState::new(pool, &secrets.session_key))
                 .layer(tower_http::trace::TraceLayer::new_for_http());
             let listener = tokio::net::TcpListener::bind(&listen)
                 .await
                 .with_context(|| format!("could not listen on {listen}"))?;
             tracing::info!("listening on http://{listen}");
-            axum::serve(listener, app).await?;
+            // `with_connect_info` lets handlers see the visitor's address.
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await?;
         }
         Command::Healthcheck { .. } => unreachable!("handled above"),
+        Command::CreateAdmin => create_admin(&pool).await?,
+        Command::User(UserCommand::List) => {
+            for u in auth::list_users(&pool).await? {
+                let status = if u.disabled {
+                    "uitgeschakeld"
+                } else {
+                    "actief"
+                };
+                println!(
+                    "{:<20} {:<24} {:<10} {status}",
+                    u.username,
+                    u.display_name,
+                    u.role().label()
+                );
+            }
+        }
+        Command::User(UserCommand::ResetPassword { username }) => {
+            let user = auth::find_user(&pool, &username)
+                .await?
+                .with_context(|| format!("no user named '{username}'"))?;
+            let password = auth::generate_temp_password();
+            auth::set_password(&pool, user.id, &password, true).await?;
+            auth::audit(
+                &pool,
+                Some("(Pi)"),
+                "Wachtwoord gereset",
+                &user.username,
+                None,
+            )
+            .await?;
+            println!(
+                "Temporary password for '{}':\n\n    {password}\n",
+                user.username
+            );
+            println!("They must choose a new password at the next login.");
+        }
         Command::Device(cmd) => match cmd {
             DeviceCommand::Add { name } => {
                 let key = devices::add(&pool, &name).await?;
@@ -126,6 +180,59 @@ async fn main() -> anyhow::Result<()> {
             }
         },
     }
+    Ok(())
+}
+
+/// Asks for a user name and password in the terminal and creates an admin.
+/// Only works while there is no active admin yet: after that, admins create
+/// accounts on the website.
+async fn create_admin(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
+    use std::io::Write;
+    if auth::active_admin_count(pool).await? > 0 {
+        anyhow::bail!(
+            "there is already an admin. Create users on the website, or use \
+             `user reset-password <name>` if you are locked out"
+        );
+    }
+    print!("Gebruikersnaam: ");
+    std::io::stdout().flush()?;
+    let mut username = String::new();
+    std::io::stdin().read_line(&mut username)?;
+    let username = username.trim().to_string();
+    if let Err(msg) = auth::validate_username(&username) {
+        anyhow::bail!(msg);
+    }
+    print!("Naam (zoals getoond op de site, Enter = gebruikersnaam): ");
+    std::io::stdout().flush()?;
+    let mut display_name = String::new();
+    std::io::stdin().read_line(&mut display_name)?;
+
+    // rpassword reads without showing what you type.
+    let password = rpassword::prompt_password("Wachtwoord (minstens 12 tekens): ")?;
+    if let Err(msg) = auth::validate_new_password(&password, &username) {
+        anyhow::bail!(msg);
+    }
+    if rpassword::prompt_password("Wachtwoord herhalen: ")? != password {
+        anyhow::bail!("de wachtwoorden zijn niet gelijk");
+    }
+    auth::create_user(
+        pool,
+        &username,
+        display_name.trim(),
+        auth::Role::Admin,
+        &password,
+        false,
+    )
+    .await?;
+    auth::audit(
+        pool,
+        Some("(Pi)"),
+        "Gebruiker aangemaakt",
+        &format!("{username} (Beheerder)"),
+        None,
+    )
+    .await?;
+    println!("Beheerder '{username}' aangemaakt. Je kunt nu inloggen op de website.");
     Ok(())
 }
 

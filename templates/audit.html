@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Logboek{% endblock %}
+{% block content %}
+<h1>Logboek</h1>
+<p class="hint">De laatste 200 gebeurtenissen, nieuwste bovenaan.</p>
+<div class="card">
+<table class="stack">
+  <thead><tr><th>Tijd</th><th>Wie</th><th>Wat</th><th>Details</th><th>IP-adres</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+  <tr>
+    <td data-label="Tijd">{{ e.at }}</td>
+    <td data-label="Wie">{{ e.actor }}</td>
+    <td data-label="Wat">{{ e.action }}</td>
+    <td data-label="Details">{{ e.detail }}</td>
+    <td data-label="IP-adres">{{ e.ip }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

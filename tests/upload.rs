@@ -11,7 +11,11 @@ use tower::ServiceExt; // gives `.oneshot()`: send one request to the app withou
 async fn setup() -> (Router, SqlitePool, String) {
     let pool = db::connect(":memory:", &"ab".repeat(32)).await.unwrap();
     let key = devices::add(&pool, "test-sensor").await.unwrap();
-    (api::router(AppState::new(pool.clone())), pool, key)
+    (
+        api::router(AppState::new(pool.clone(), &"cd".repeat(32))),
+        pool,
+        key,
+    )
 }
 
 async fn post(app: &Router, key: Option<&str>, body: Value) -> (u16, Value) {

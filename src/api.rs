@@ -155,7 +155,7 @@ async fn upload_readings(
         .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "missing or wrong API key"))?;
 
     // 2. Not too often.
-    if !state.upload_limiter.check(device.id) {
+    if !state.upload_limiter.check(&device.id) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too many uploads",

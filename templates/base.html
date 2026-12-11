@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}{% endblock %} · Opslagmonitor</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="/">Opslagmonitor</a>
+    {% if let Some(nav) = nav %}
+    <nav aria-label="Hoofdmenu">
+      <a href="/" {% if nav.current == "overzicht" %}aria-current="page"{% endif %}>Overzicht</a>
+      {% if nav.is_admin %}
+      <a href="/gebruikers" {% if nav.current == "gebruikers" %}aria-current="page"{% endif %}>Gebruikers</a>
+      <a href="/logboek" {% if nav.current == "logboek" %}aria-current="page"{% endif %}>Logboek</a>
+      {% endif %}
+      <a href="/wachtwoord" {% if nav.current == "wachtwoord" %}aria-current="page"{% endif %}>Wachtwoord</a>
+      <form method="post" action="/uitloggen">
+        <input type="hidden" name="csrf" value="{{ nav.csrf }}">
+        <button class="quiet" type="submit">Uitloggen</button>
+      </form>
+    </nav>
+    {% endif %}
+  </div>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Gebruikers{% endblock %}
+{% block content %}
+<h1>Gebruikers</h1>
+{% if let Some(error) = error %}<p class="msg error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(ok) = ok %}<p class="msg ok" role="status">{{ ok }}</p>{% endif %}
+
+<div class="card">
+<table class="stack">
+  <thead><tr><th>Naam</th><th>Gebruikersnaam</th><th>Rol</th><th>Status</th><th>Acties</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr>
+    <td data-label="Naam"><strong>{{ u.display_name }}</strong>{% if u.id == me %} (jij){% endif %}</td>
+    <td data-label="Gebruikersnaam">{{ u.username }}</td>
+    <td data-label="Rol">{{ u.role_label }}</td>
+    <td data-label="Status">
+      {% if u.disabled %}<span class="tag off">Uitgeschakeld</span>
+      {% else if u.must_change_password %}<span class="tag">Moet wachtwoord kiezen</span>
+      {% else %}<span class="tag">Actief</span>{% endif %}
+    </td>
+    <td>
+      {% if u.id == me %}
+      <span class="hint">Wijzig je eigen wachtwoord via "Wachtwoord".</span>
+      {% else %}
+      <div class="actions">
+        <form method="post" action="/gebruikers/{{ u.id }}/rol">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="hint" for="rol-{{ u.id }}" style="margin:0">Rol</label>
+          <select id="rol-{{ u.id }}" name="role">
+            {% for r in roles %}<option value="{{ r.0 }}" {% if r.0 == u.role_value %}selected{% endif %}>{{ r.1 }}</option>{% endfor %}
+          </select>
+          <button class="quiet" type="submit">Opslaan</button>
+        </form>
+        <form method="post" action="/gebruikers/{{ u.id }}/reset">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="quiet" type="submit">Nieuw wachtwoord</button>
+        </form>
+        <form method="post" action="/gebruikers/{{ u.id }}/{% if u.disabled %}inschakelen{% else %}uitschakelen{% endif %}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="quiet" type="submit">{% if u.disabled %}Inschakelen{% else %}Uitschakelen{% endif %}</button>
+        </form>
+        <details>
+          <summary>Verwijderen</summary>
+          <form method="post" action="/gebruikers/{{ u.id }}/verwijderen">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="danger" type="submit">Ja, verwijder {{ u.display_name }}</button>
+          </form>
+        </details>
+      </div>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Nieuwe gebruiker</h2>
+<div class="card">
+  <form method="post" action="/gebruikers">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid2">
+      <div>
+        <label for="display_name">Naam</label>
+        <input id="display_name" name="display_name" placeholder="Bijvoorbeeld: Jan de Vries" maxlength="60">
+      </div>
+      <div>
+        <label for="new-username">Gebruikersnaam</label>
+        <input id="new-username" name="username" required autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._\-]{3,32}">
+      </div>
+      <div>
+        <label for="new-role">Rol</label>
+        <select id="new-role" name="role">
+          {% for r in roles %}<option value="{{ r.0 }}" {% if r.0 == "viewer" %}selected{% endif %}>{{ r.1 }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <p class="hint">Kijker: ziet de metingen. Operator: kan ook de alarmgrenzen aanpassen. Beheerder: kan alles, ook gebruikers beheren.</p>
+    <button type="submit" style="margin-top:12px">Gebruiker aanmaken</button>
+  </form>
+</div>
+{% endblock %}

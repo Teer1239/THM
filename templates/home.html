@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Overzicht{% endblock %}
+{% block content %}
+<h1>Welkom, {{ name }}</h1>
+<div class="card">
+  <p>Je bent ingelogd als <strong>{{ role }}</strong>.</p>
+  <p class="hint">Hier komen straks de actuele temperatuur, de luchtvochtigheid en de grafiek met de geschiedenis.</p>
+</div>
+{% endblock %}

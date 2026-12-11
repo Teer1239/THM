@@ -1,0 +1,452 @@
+//! Tests for the website: login, sessions, password change and user management.
+
+use axum::{Router, body::Body, http::Request};
+use http_body_util::BodyExt;
+use storage_monitor::{AppState, auth, db};
+use tower::ServiceExt;
+
+const ADMIN_PW: &str = "admin wachtwoord 123";
+
+struct Resp {
+    status: u16,
+    location: String,
+    set_cookie: String,
+    headers: axum::http::HeaderMap,
+    body: String,
+}
+
+impl Resp {
+    /// The session token from Set-Cookie, as "name=value" for the next request.
+    fn cookie(&self) -> String {
+        self.set_cookie
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    }
+    /// The CSRF token from the first form on the page.
+    fn csrf(&self) -> String {
+        let start = self
+            .body
+            .find("name=\"csrf\" value=\"")
+            .expect("page has a form")
+            + 19;
+        self.body[start..start + 64].to_string()
+    }
+}
+
+async fn setup() -> (Router, sqlx::SqlitePool) {
+    let pool = db::connect(":memory:", &"ab".repeat(32)).await.unwrap();
+    auth::create_user(
+        &pool,
+        "beheerder",
+        "Beheerder",
+        auth::Role::Admin,
+        ADMIN_PW,
+        false,
+    )
+    .await
+    .unwrap();
+    (
+        storage_monitor::app(AppState::new(pool.clone(), &"cd".repeat(32))),
+        pool,
+    )
+}
+
+async fn send(app: &Router, method: &str, path: &str, cookie: &str, form: &[(&str, &str)]) -> Resp {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "monitor.test");
+    if !cookie.is_empty() {
+        req = req.header("cookie", cookie);
+    }
+    let body = if method == "POST" {
+        req = req.header("content-type", "application/x-www-form-urlencoded");
+        form.iter()
+            .map(|(k, v)| format!("{k}={}", urlencode(v)))
+            .collect::<Vec<_>>()
+            .join("&")
+    } else {
+        String::new()
+    };
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let headers = resp.headers().clone();
+    let get = |name: &str| {
+        headers
+            .get(name)
+            .map(|v| v.to_str().unwrap().to_string())
+            .unwrap_or_default()
+    };
+    Resp {
+        status: resp.status().as_u16(),
+        location: get("location"),
+        set_cookie: get("set-cookie"),
+        body: String::from_utf8(
+            resp.into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap(),
+        headers,
+    }
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            b' ' => "+".to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+async fn login(app: &Router, user: &str, pw: &str) -> Resp {
+    send(
+        app,
+        "POST",
+        "/inloggen",
+        "",
+        &[("username", user), ("password", pw)],
+    )
+    .await
+}
+
+async fn admin_cookie(app: &Router) -> String {
+    let r = login(app, "beheerder", ADMIN_PW).await;
+    assert_eq!(r.status, 303);
+    r.cookie()
+}
+
+/// Admin creates a user; returns the temporary password shown once.
+async fn create_user(app: &Router, admin: &str, username: &str, role: &str) -> String {
+    let page = send(app, "GET", "/gebruikers", admin, &[]).await;
+    let r = send(
+        app,
+        "POST",
+        "/gebruikers",
+        admin,
+        &[
+            ("csrf", &page.csrf()),
+            ("username", username),
+            ("display_name", "Test Persoon"),
+            ("role", role),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let start = r.body.find("class=\"secret\">").unwrap() + 15;
+    r.body[start..start + 14].to_string()
+}
+
+#[tokio::test]
+async fn pages_need_login() {
+    let (app, _) = setup().await;
+    for path in ["/", "/gebruikers", "/logboek", "/wachtwoord"] {
+        let r = send(&app, "GET", path, "", &[]).await;
+        assert_eq!(
+            (r.status, r.location.as_str()),
+            (303, "/inloggen"),
+            "{path}"
+        );
+    }
+    assert_eq!(send(&app, "GET", "/inloggen", "", &[]).await.status, 200);
+}
+
+#[tokio::test]
+async fn login_sets_a_safe_cookie() {
+    let (app, _) = setup().await;
+    let r = login(&app, "beheerder", ADMIN_PW).await;
+    assert_eq!((r.status, r.location.as_str()), (303, "/"));
+    for part in [
+        "__Host-thm=",
+        "HttpOnly",
+        "Secure",
+        "SameSite=Strict",
+        "Path=/",
+    ] {
+        assert!(
+            r.set_cookie.contains(part),
+            "cookie lacks {part}: {}",
+            r.set_cookie
+        );
+    }
+    let home = send(&app, "GET", "/", &r.cookie(), &[]).await;
+    assert_eq!(home.status, 200);
+    assert!(home.body.contains("Welkom, Beheerder"));
+}
+
+#[tokio::test]
+async fn wrong_password_and_lockout() {
+    let (app, _) = setup().await;
+    let r = login(&app, "beheerder", "fout wachtwoord").await;
+    assert_eq!(r.status, 401);
+    assert!(r.body.contains("klopt niet"));
+    // Unknown user gives the same answer.
+    assert_eq!(login(&app, "niemand", "fout wachtwoord").await.status, 401);
+
+    for _ in 0..4 {
+        login(&app, "beheerder", "fout wachtwoord").await;
+    }
+    // Now 5 failures: even the right password is refused for a while.
+    let r = login(&app, "BEHEERDER", ADMIN_PW).await;
+    assert_eq!(r.status, 429);
+    assert!(r.body.contains("15 minuten"));
+}
+
+#[tokio::test]
+async fn new_user_must_choose_password() {
+    let (app, _) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let temp = create_user(&app, &admin, "jan", "viewer").await;
+
+    let r = login(&app, "jan", &temp).await;
+    assert_eq!((r.status, r.location.as_str()), (303, "/wachtwoord"));
+    let jan = r.cookie();
+    // Every other page sends Jan back to the password page.
+    let r = send(&app, "GET", "/", &jan, &[]).await;
+    assert_eq!((r.status, r.location.as_str()), (303, "/wachtwoord"));
+
+    let page = send(&app, "GET", "/wachtwoord", &jan, &[]).await;
+    assert!(page.body.contains("Kies een nieuw wachtwoord"));
+    let csrf = page.csrf();
+    // Too short and mismatched passwords are refused.
+    let r = send(
+        &app,
+        "POST",
+        "/wachtwoord",
+        &jan,
+        &[
+            ("csrf", &csrf),
+            ("current", &temp),
+            ("new", "kort"),
+            ("repeat", "kort"),
+        ],
+    )
+    .await;
+    assert!(r.body.contains("minstens 12 tekens"));
+    let r = send(
+        &app,
+        "POST",
+        "/wachtwoord",
+        &jan,
+        &[
+            ("csrf", &csrf),
+            ("current", &temp),
+            ("new", "een lange zin hier"),
+            ("repeat", "een andere zin hier"),
+        ],
+    )
+    .await;
+    assert!(r.body.contains("niet gelijk"));
+
+    let r = send(
+        &app,
+        "POST",
+        "/wachtwoord",
+        &jan,
+        &[
+            ("csrf", &csrf),
+            ("current", &temp),
+            ("new", "een lange zin hier"),
+            ("repeat", "een lange zin hier"),
+        ],
+    )
+    .await;
+    assert_eq!((r.status, r.location.as_str()), (303, "/"));
+    let jan = r.cookie();
+    assert_eq!(send(&app, "GET", "/", &jan, &[]).await.status, 200);
+
+    // The temporary password no longer works; the new one does.
+    assert_eq!(login(&app, "jan", &temp).await.status, 401);
+    assert_eq!(login(&app, "jan", "een lange zin hier").await.status, 303);
+}
+
+#[tokio::test]
+async fn only_admins_manage_users() {
+    let (app, pool) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let temp = create_user(&app, &admin, "operator1", "operator").await;
+    let user = auth::find_user(&pool, "operator1").await.unwrap().unwrap();
+    auth::set_password(&pool, user.id, "operator wachtwoord", false)
+        .await
+        .unwrap();
+    let _ = temp;
+    let op = login(&app, "operator1", "operator wachtwoord")
+        .await
+        .cookie();
+
+    assert_eq!(send(&app, "GET", "/gebruikers", &op, &[]).await.status, 403);
+    assert_eq!(send(&app, "GET", "/logboek", &op, &[]).await.status, 403);
+    let home = send(&app, "GET", "/", &op, &[]).await;
+    assert!(
+        !home.body.contains("/gebruikers"),
+        "menu must not show admin links"
+    );
+}
+
+#[tokio::test]
+async fn forms_need_the_csrf_token() {
+    let (app, _) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let r = send(
+        &app,
+        "POST",
+        "/gebruikers",
+        &admin,
+        &[("csrf", "fout"), ("username", "x123"), ("role", "viewer")],
+    )
+    .await;
+    assert_eq!(r.status, 403);
+    let r = send(&app, "POST", "/uitloggen", &admin, &[("csrf", "")]).await;
+    assert_eq!(r.status, 403);
+}
+
+#[tokio::test]
+async fn reset_and_disable_log_the_user_out() {
+    let (app, pool) = setup().await;
+    let admin = admin_cookie(&app).await;
+    create_user(&app, &admin, "piet", "viewer").await;
+    let piet = auth::find_user(&pool, "piet").await.unwrap().unwrap();
+    auth::set_password(&pool, piet.id, "piet zijn wachtwoord", false)
+        .await
+        .unwrap();
+    let piet_cookie = login(&app, "piet", "piet zijn wachtwoord").await.cookie();
+    assert_eq!(send(&app, "GET", "/", &piet_cookie, &[]).await.status, 200);
+
+    let csrf = send(&app, "GET", "/gebruikers", &admin, &[]).await.csrf();
+    let r = send(
+        &app,
+        "POST",
+        &format!("/gebruikers/{}/reset", piet.id),
+        &admin,
+        &[("csrf", &csrf)],
+    )
+    .await;
+    assert!(r.body.contains("Nieuw tijdelijk wachtwoord"));
+    let r = send(&app, "GET", "/", &piet_cookie, &[]).await;
+    assert_eq!((r.status, r.location.as_str()), (303, "/inloggen"));
+
+    let r = send(
+        &app,
+        "POST",
+        &format!("/gebruikers/{}/uitschakelen", piet.id),
+        &admin,
+        &[("csrf", &csrf)],
+    )
+    .await;
+    assert_eq!(r.location, "/gebruikers?ok=uit");
+    auth::set_password(&pool, piet.id, "piet zijn wachtwoord", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        login(&app, "piet", "piet zijn wachtwoord").await.status,
+        401
+    );
+}
+
+#[tokio::test]
+async fn admin_cannot_lock_themselves_out() {
+    let (app, pool) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let me = auth::find_user(&pool, "beheerder").await.unwrap().unwrap();
+    let csrf = send(&app, "GET", "/gebruikers", &admin, &[]).await.csrf();
+    for action in ["uitschakelen", "verwijderen"] {
+        let r = send(
+            &app,
+            "POST",
+            &format!("/gebruikers/{}/{action}", me.id),
+            &admin,
+            &[("csrf", &csrf)],
+        )
+        .await;
+        assert_eq!(r.location, "/gebruikers?e=zelf");
+    }
+    let r = send(
+        &app,
+        "POST",
+        &format!("/gebruikers/{}/rol", me.id),
+        &admin,
+        &[("csrf", &csrf), ("role", "viewer")],
+    )
+    .await;
+    assert_eq!(r.location, "/gebruikers?e=zelf");
+    assert_eq!(auth::active_admin_count(&pool).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn logout_ends_the_session_and_is_logged() {
+    let (app, _) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let csrf = send(&app, "GET", "/", &admin, &[]).await.csrf();
+    let r = send(&app, "POST", "/uitloggen", &admin, &[("csrf", &csrf)]).await;
+    assert_eq!(r.location, "/inloggen");
+    assert_eq!(
+        send(&app, "GET", "/", &admin, &[]).await.location,
+        "/inloggen"
+    );
+
+    let admin = admin_cookie(&app).await;
+    let log = send(&app, "GET", "/logboek", &admin, &[]).await;
+    assert!(log.body.contains("Ingelogd") && log.body.contains("Uitgelogd"));
+}
+
+#[tokio::test]
+async fn security_headers_and_foreign_origin() {
+    let (app, _) = setup().await;
+    let r = send(&app, "GET", "/inloggen", "", &[]).await;
+    for h in [
+        "content-security-policy",
+        "strict-transport-security",
+        "x-frame-options",
+        "x-content-type-options",
+    ] {
+        assert!(r.headers.contains_key(h), "missing {h}");
+    }
+    assert_eq!(r.headers["cache-control"], "no-store");
+
+    let req = Request::post("/inloggen")
+        .header("host", "monitor.test")
+        .header("origin", "https://evil.example")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(format!(
+            "username=beheerder&password={}",
+            urlencode(ADMIN_PW)
+        )))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(req).await.unwrap().status().as_u16(),
+        403
+    );
+}
+
+#[tokio::test]
+async fn user_text_is_escaped() {
+    let (app, _) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let csrf = send(&app, "GET", "/gebruikers", &admin, &[]).await.csrf();
+    send(
+        &app,
+        "POST",
+        "/gebruikers",
+        &admin,
+        &[
+            ("csrf", &csrf),
+            ("username", "xss1"),
+            ("display_name", "<script>alert(1)</script>"),
+            ("role", "viewer"),
+        ],
+    )
+    .await;
+    let page = send(&app, "GET", "/gebruikers", &admin, &[]).await;
+    assert!(!page.body.contains("<script>alert(1)</script>"));
+    assert!(page.body.contains("&#60;script&#62;") || page.body.contains("&lt;script&gt;"));
+}

@@ -4,8 +4,8 @@ Monitors temperature and humidity in a remote storage unit. A cellular
 (NB-IoT / LTE-M) sensor uploads readings to a Rust server on a Raspberry Pi 4,
 which will show them on a Dutch website and send alerts via Telegram.
 
-Status: **milestone 1 of 5** (upload API, devices, fake sensor). Login, the
-dashboard, Telegram and deployment follow. See the project spec for the plan.
+Status: **milestone 2 of 5** (upload API, devices, fake sensor, login and user
+management). The dashboard, Telegram and deployment follow. See the project spec for the plan.
 
 ## Run it on the Pi (Docker)
 
@@ -16,6 +16,7 @@ You need Docker with the compose plugin on the Pi
 git clone https://github.com/Teer1239/THM.git && cd THM
 docker compose up -d --build          # first build takes a while on a Pi
 docker compose ps                     # should say "healthy" after ~10 s
+docker compose exec -it app storage-monitor create-admin    # your own admin account
 docker compose exec app storage-monitor device add opslag-1
 sudo tailscale funnel --bg 8080       # public HTTPS address for the sensor and the site
 ```
@@ -50,10 +51,11 @@ read-only file system and no extra kernel capabilities.
 You need Rust (install from https://rustup.rs).
 
 ```
-# 1. Add a device and copy the key it prints
+# 1. Create your admin account, add a device and copy the key it prints
+cargo run -- create-admin
 cargo run -- device add opslag-1
 
-# 2. Start the server (http://127.0.0.1:8080)
+# 2. Start the server and log in at http://localhost:8080
 cargo run -- serve
 
 # 3. In a second terminal: fill 7 days of fake history, then send every 10 s
@@ -69,6 +71,9 @@ The database and its keys go in a `data/` folder in the current folder
 | Command | What it does |
 | --- | --- |
 | `storage-monitor serve` | Run the web server (`--listen`, default `127.0.0.1:8080`) |
+| `storage-monitor create-admin` | Create the first admin (only while there is none) |
+| `storage-monitor user list` | Show website users |
+| `storage-monitor user reset-password <name>` | New temporary password, for when an admin is locked out |
 | `storage-monitor device add <name>` | Add a sensor and print its API key once |
 | `storage-monitor device list` | Show sensors and when they last reported |
 | `storage-monitor device rotate <name>` | New key; the old one stops working |
@@ -86,7 +91,10 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/devices.rs` | Devices and API keys (only hashes are stored) |
 | `src/db.rs` | Opening the encrypted SQLite database and running migrations |
 | `src/secrets.rs` | Generating and loading the secret keys |
-| `src/rate_limit.rs` | Simple per-device upload limit |
+| `src/rate_limit.rs` | Simple limits: uploads per device, failed logins |
+| `src/auth.rs` | Users, roles, passwords (Argon2id), sessions, audit log |
+| `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
+| `templates/`, `static/` | HTML templates and the stylesheet |
 | `src/bin/fake-sensor.rs` | Pretend sensor for testing |
 | `migrations/` | Database tables (SQL) |
 | `tests/` | Tests; run with `cargo test` |
