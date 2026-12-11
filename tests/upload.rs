@@ -9,7 +9,7 @@ use storage_monitor::{AppState, api, db, devices};
 use tower::ServiceExt; // gives `.oneshot()`: send one request to the app without a real network
 
 async fn setup() -> (Router, SqlitePool, String) {
-    let pool = db::connect(":memory:").await.unwrap();
+    let pool = db::connect(":memory:", &"ab".repeat(32)).await.unwrap();
     let key = devices::add(&pool, "test-sensor").await.unwrap();
     (api::router(AppState::new(pool.clone())), pool, key)
 }

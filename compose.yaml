@@ -1,0 +1,39 @@
+# Runs the storage monitor on the Pi.
+#
+#   docker compose up -d --build                      start (first start sets everything up)
+#   docker compose logs -f                            watch the logs
+#   docker compose exec app storage-monitor device add opslag-1
+#
+# The app is only published on 127.0.0.1 (the Pi itself). Tailscale Funnel on
+# the Pi forwards public HTTPS traffic to it:  sudo tailscale funnel --bg 8080
+
+services:
+  app:
+    build: .
+    image: thm:latest
+    container_name: thm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # Database + secrets/ (db.key, session.key). Created on first start.
+      - thm-data:/data
+    environment:
+      RUST_LOG: storage_monitor=info,tower_http=info
+    # Hardening: the container cannot change its own files, gain privileges,
+    # or use any special kernel capabilities.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  thm-data:

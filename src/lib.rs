@@ -8,6 +8,7 @@ pub mod api;
 pub mod db;
 pub mod devices;
 pub mod rate_limit;
+pub mod secrets;
 
 use sqlx::SqlitePool;
 use std::sync::Arc;

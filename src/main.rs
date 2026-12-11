@@ -1,5 +1,8 @@
 //! The `storage-monitor` program: runs the web server and has admin commands.
 //!
+//! On first start it creates the data folder, generates secret keys in
+//! `<data dir>/secrets/` and creates the encrypted database.
+//!
 //! Examples:
 //!   storage-monitor serve
 //!   storage-monitor device add opslag-1
@@ -7,20 +10,16 @@
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use storage_monitor::{AppState, api, db, devices};
+use std::path::PathBuf;
+use storage_monitor::{AppState, api, db, devices, secrets};
 
 /// `clap` turns this struct into a command-line parser, including `--help`.
 #[derive(Parser)]
 #[command(version, about = "Temperature and humidity monitor for a storage unit")]
 struct Cli {
-    /// Path to the SQLite database file.
-    #[arg(
-        long,
-        env = "THM_DB",
-        default_value = "storage-monitor.db",
-        global = true
-    )]
-    db: String,
+    /// Folder for the database and the `secrets/` folder. Created if missing.
+    #[arg(long, env = "THM_DATA_DIR", default_value = "data", global = true)]
+    data_dir: PathBuf,
 
     #[command(subcommand)]
     command: Command,
@@ -38,6 +37,11 @@ enum Command {
     /// Manage sensor devices and their API keys.
     #[command(subcommand)]
     Device(DeviceCommand),
+    /// Check that the server answers (used by the container's health check).
+    Healthcheck {
+        #[arg(long, env = "THM_LISTEN", default_value = "127.0.0.1:8080")]
+        listen: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -65,7 +69,17 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let pool = db::connect(&cli.db).await?;
+
+    // The health check must not touch the database or the secrets.
+    if let Command::Healthcheck { listen } = &cli.command {
+        return healthcheck(listen);
+    }
+
+    // Only the user the program runs as may look inside the data folder.
+    secrets::create_private_dir(&cli.data_dir)?;
+    let secrets = secrets::load_or_create(&cli.data_dir.join("secrets"))?;
+    let db_path = cli.data_dir.join("storage-monitor.db");
+    let pool = db::connect(&db_path.to_string_lossy(), &secrets.db_key).await?;
 
     match cli.command {
         Command::Serve { listen } => {
@@ -77,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("listening on http://{listen}");
             axum::serve(listener, app).await?;
         }
+        Command::Healthcheck { .. } => unreachable!("handled above"),
         Command::Device(cmd) => match cmd {
             DeviceCommand::Add { name } => {
                 let key = devices::add(&pool, &name).await?;
@@ -112,6 +127,25 @@ async fn main() -> anyhow::Result<()> {
         },
     }
     Ok(())
+}
+
+/// Asks `GET /health` on the local server and fails unless it answers 200.
+/// Uses a plain TCP connection so the container image needs no curl.
+fn healthcheck(listen: &str) -> anyhow::Result<()> {
+    use std::io::{Read, Write};
+    // Inside the container the server listens on 0.0.0.0; connect to localhost.
+    let addr = listen.replace("0.0.0.0", "127.0.0.1");
+    let mut stream =
+        std::net::TcpStream::connect(&addr).with_context(|| format!("cannot connect to {addr}"))?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
+    stream.write_all(b"GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer)?;
+    if answer.starts_with("HTTP/1.1 200") || answer.starts_with("HTTP/1.0 200") {
+        Ok(())
+    } else {
+        anyhow::bail!("unhealthy: {}", answer.lines().next().unwrap_or(""))
+    }
 }
 
 fn print_key(name: &str, key: &str) {

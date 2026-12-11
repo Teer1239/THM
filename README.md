@@ -7,7 +7,45 @@ which will show them on a Dutch website and send alerts via Telegram.
 Status: **milestone 1 of 5** (upload API, devices, fake sensor). Login, the
 dashboard, Telegram and deployment follow. See the project spec for the plan.
 
-## Run it locally
+## Run it on the Pi (Docker)
+
+You need Docker with the compose plugin on the Pi
+(`curl -fsSL https://get.docker.com | sh`), and Tailscale.
+
+```
+git clone https://github.com/Teer1239/THM.git && cd THM
+docker compose up -d --build          # first build takes a while on a Pi
+docker compose ps                     # should say "healthy" after ~10 s
+docker compose exec app storage-monitor device add opslag-1
+sudo tailscale funnel --bg 8080       # public HTTPS address for the sensor and the site
+```
+
+On the first start the container creates, inside the `thm-data` volume:
+
+| File | What it is |
+| --- | --- |
+| `storage-monitor.db` | The database, **encrypted** with SQLCipher (AES-256) |
+| `secrets/db.key` | Random key that encrypts the database |
+| `secrets/session.key` | Random key that will sign login cookies |
+
+Nobody has to make up or type these keys. They stay the same across restarts
+and updates (`docker compose up -d --build` keeps the volume).
+
+**Back up the secrets once, right after the first start.** Without `db.key`
+the database cannot be opened, not even by you:
+
+```
+docker compose cp app:/data/secrets ./thm-secrets
+```
+
+Keep that folder somewhere safe and separate from the database backups (for
+example in a password manager), then delete the local copy.
+
+The app only listens on `127.0.0.1:8080` on the Pi. Tailscale Funnel is the
+only way in from outside. The container runs as an unprivileged user, with a
+read-only file system and no extra kernel capabilities.
+
+## Run it locally (for development)
 
 You need Rust (install from https://rustup.rs).
 
@@ -22,8 +60,9 @@ cargo run -- serve
 cargo run --bin fake-sensor -- --key <KEY> --backfill-days 7 --interval 10
 ```
 
-The database is `storage-monitor.db` in the current folder. Change it with
-`--db <path>` or the `THM_DB` environment variable.
+The database and its keys go in a `data/` folder in the current folder
+(created on first start). Change it with `--data-dir <path>` or the
+`THM_DATA_DIR` environment variable.
 
 ## Commands
 
@@ -34,6 +73,9 @@ The database is `storage-monitor.db` in the current folder. Change it with
 | `storage-monitor device list` | Show sensors and when they last reported |
 | `storage-monitor device rotate <name>` | New key; the old one stops working |
 | `storage-monitor device revoke <name>` | Block a sensor |
+| `storage-monitor healthcheck` | Exit 0 if the server answers (used by Docker) |
+
+In Docker, put `docker compose exec app` in front of each command.
 
 ## Project layout
 
@@ -42,15 +84,17 @@ The database is `storage-monitor.db` in the current folder. Change it with
 | `src/main.rs` | Command-line commands and starting the server |
 | `src/api.rs` | Upload endpoint and its checks |
 | `src/devices.rs` | Devices and API keys (only hashes are stored) |
-| `src/db.rs` | Opening SQLite and running migrations |
+| `src/db.rs` | Opening the encrypted SQLite database and running migrations |
+| `src/secrets.rs` | Generating and loading the secret keys |
 | `src/rate_limit.rs` | Simple per-device upload limit |
 | `src/bin/fake-sensor.rs` | Pretend sensor for testing |
 | `migrations/` | Database tables (SQL) |
 | `tests/` | Tests; run with `cargo test` |
 | `docs/api.md` | The upload API contract for the microcontroller |
+| `Dockerfile`, `compose.yaml` | Container image and how it runs on the Pi |
 
 ## Security notes
 
 This repository is public. Never commit device keys, the Telegram bot token,
 database files or config files with secrets; `.gitignore` already excludes
-`*.db`, `.env` and `config.toml`.
+`*.db`, `data/`, `.env` and `config.toml`.
