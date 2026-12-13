@@ -101,6 +101,10 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/auth.rs` | Users, roles, passwords (Argon2id), sessions, audit log |
 | `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
 | `src/web/devices_page.rs` | The admin page "Apparaten" |
+| `src/web/dashboard.rs` | "Overzicht", "Geschiedenis" and the CSV download |
+| `src/readings.rs` | Reading measurements back for the pages (hourly averages for long periods) |
+| `static/history.js` | Draws the history charts in the browser |
+| `static/vendor/echarts/` | Apache ECharts chart library (Apache 2.0), served from the Pi itself |
 | `templates/`, `static/` | HTML templates and the stylesheet |
 | `src/bin/fake-sensor.rs` | Pretend sensor for testing |
 | `migrations/` | Database tables (SQL) |

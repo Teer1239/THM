@@ -181,7 +181,7 @@ async fn login_sets_a_safe_cookie() {
     }
     let home = send(&app, "GET", "/", &r.cookie(), &[]).await;
     assert_eq!(home.status, 200);
-    assert!(home.body.contains("Welkom, Beheerder"));
+    assert!(home.body.contains("nog geen sensor"));
 }
 
 #[tokio::test]
@@ -548,4 +548,155 @@ async fn devices_page_is_admin_only() {
     let r = send(&app, "GET", "/apparaten", &viewer, &[]).await;
     assert_eq!(r.status, 403);
     assert!(!r.body.contains("dBm"));
+}
+
+/// Adds a device with a few readings straight into the database.
+async fn device_with_readings(pool: &sqlx::SqlitePool, rows: &[(i64, f64, f64)]) -> i64 {
+    storage_monitor::devices::add(pool, "opslag-1")
+        .await
+        .unwrap();
+    let id = storage_monitor::devices::find_by_name(pool, "opslag-1")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let now = storage_monitor::devices::now();
+    for (ago, t, rh) in rows {
+        sqlx::query(
+            "INSERT INTO readings (device_id, measured_at, received_at, temp_c, rh) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(now - ago)
+        .bind(now)
+        .bind(t)
+        .bind(rh)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "UPDATE devices SET last_seen_at = ?, battery_v = 3.61, rssi_dbm = -97 WHERE id = ?",
+    )
+    .bind(now - 60)
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn overview_shows_current_values_in_plain_dutch() {
+    let (app, pool) = setup().await;
+    device_with_readings(&pool, &[(3600, 9.0, 60.0), (120, 12.34, 77.0)]).await;
+    let admin = admin_cookie(&app).await;
+    let pw = create_user(&app, &admin, "kijker2", "viewer").await;
+    let viewer = login(&app, "kijker2", &pw).await.cookie();
+    let page = send(&app, "GET", "/wachtwoord", &viewer, &[]).await;
+    let new_pw = "een nieuw wachtwoord 42";
+    send(
+        &app,
+        "POST",
+        "/wachtwoord",
+        &viewer,
+        &[
+            ("csrf", &page.csrf()),
+            ("current", &pw),
+            ("new", new_pw),
+            ("repeat", new_pw),
+        ],
+    )
+    .await;
+    let viewer = login(&app, "kijker2", new_pw).await.cookie();
+
+    let home = send(&app, "GET", "/", &viewer, &[]).await;
+    assert_eq!(home.status, 200);
+    assert!(home.body.contains("12,3"), "{}", home.body);
+    assert!(home.body.contains("77"));
+    assert!(
+        home.body.contains("Hoog"),
+        "77 % at 12 °C is high mould risk"
+    );
+    assert!(home.body.contains("Vochtig: let op schimmel"));
+    // No technical details for viewers.
+    assert!(!home.body.contains("dBm"));
+    assert!(!home.body.contains("3,61"));
+}
+
+#[tokio::test]
+async fn history_chart_data_and_csv() {
+    let (app, pool) = setup().await;
+    let id = device_with_readings(
+        &pool,
+        &[(7200, 8.5, 70.0), (3600, 9.0, 72.0), (60, 9.5, 74.0)],
+    )
+    .await;
+    let admin = admin_cookie(&app).await;
+
+    let page = send(
+        &app,
+        "GET",
+        &format!("/geschiedenis?apparaat={id}&bereik=24u"),
+        &admin,
+        &[],
+    )
+    .await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("Laagste 8,5 °C"));
+    assert!(page.body.contains("/static/history.js"));
+
+    let data = send(
+        &app,
+        "GET",
+        &format!("/geschiedenis/data?apparaat={id}&bereik=24u"),
+        &admin,
+        &[],
+    )
+    .await;
+    let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+    assert_eq!(json["temp"].as_array().unwrap().len(), 3);
+    assert_eq!(json["rh"][2], 74.0);
+    assert!(json["dew"][0].as_f64().unwrap() < 8.5);
+    assert_eq!(json["limits"]["rh_high"], 80.0);
+
+    let csv = send(
+        &app,
+        "GET",
+        &format!("/geschiedenis/export.csv?apparaat={id}&bereik=24u"),
+        &admin,
+        &[],
+    )
+    .await;
+    assert_eq!(csv.status, 200);
+    assert!(
+        csv.headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/csv")
+    );
+    assert!(
+        csv.headers["content-disposition"]
+            .to_str()
+            .unwrap()
+            .contains("metingen-opslag-1-24u.csv")
+    );
+    let lines: Vec<&str> = csv.body.lines().collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines[0].contains("Temperatuur (°C);Luchtvochtigheid (%)"));
+    assert!(lines[1].contains(";8,5;70,0;"));
+    assert!(lines[3].ends_with(";Verhoogd"));
+}
+
+#[tokio::test]
+async fn dashboard_needs_login() {
+    let (app, _) = setup().await;
+    for path in [
+        "/geschiedenis",
+        "/geschiedenis/data",
+        "/geschiedenis/export.csv",
+    ] {
+        let r = send(&app, "GET", path, "", &[]).await;
+        assert_eq!(r.status, 303, "{path}");
+        assert_eq!(r.location, "/inloggen");
+    }
 }

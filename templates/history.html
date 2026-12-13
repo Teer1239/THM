@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Geschiedenis{% endblock %}
+{% block content %}
+<div class="title-row">
+  <h1>Geschiedenis{% if has_device %} <span class="soft">· {{ device_name }}</span>{% endif %}</h1>
+  {% if choices.len() > 1 %}
+  <form method="get" action="/geschiedenis" class="picker">
+    <input type="hidden" name="bereik" value="{{ range }}">
+    <label for="apparaat">Opslagruimte</label>
+    <select id="apparaat" name="apparaat">
+      {% for c in choices %}<option value="{{ c.0 }}" {% if c.0 == device_id %}selected{% endif %}>{{ c.1 }}</option>{% endfor %}
+    </select>
+    <button class="quiet" type="submit">Toon</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if !has_device %}
+<div class="card"><p>Er zijn nog geen metingen.</p></div>
+{% else %}
+<nav class="ranges" aria-label="Periode">
+  {% for r in ranges %}
+  <a class="chip" href="/geschiedenis?apparaat={{ device_id }}&amp;bereik={{ r.0 }}" {% if r.0 == range %}aria-current="page"{% endif %}>{{ r.1 }}</a>
+  {% endfor %}
+  <a class="chip download" href="/geschiedenis/export.csv?apparaat={{ device_id }}&amp;bereik={{ range }}" download>Download (CSV)</a>
+</nav>
+
+{% if let Some(s) = stats %}
+<div class="card chart-card">
+  <h2>Temperatuur</h2>
+  <p class="hint">Laagste {{ s.0.min }} °C · hoogste {{ s.0.max }} °C · gemiddeld {{ s.0.avg }} °C</p>
+  <div id="grafiek-temp" class="chart" role="img" aria-label="Grafiek van de temperatuur en het dauwpunt"></div>
+</div>
+<div class="card chart-card">
+  <h2>Luchtvochtigheid</h2>
+  <p class="hint">Laagste {{ s.1.min }} % · hoogste {{ s.1.max }} % · gemiddeld {{ s.1.avg }} %</p>
+  <div id="grafiek-rh" class="chart" role="img" aria-label="Grafiek van de luchtvochtigheid"></div>
+</div>
+<p class="hint">Sleep de schuif onder de grafiek of knijp met twee vingers om in te zoomen. Het <strong>dauwpunt</strong> is de temperatuur waarbij vocht neerslaat; komt de temperatuur daar dichtbij, dan worden spullen nat.</p>
+<div id="grafiek-data" data-url="/geschiedenis/data?apparaat={{ device_id }}&amp;bereik={{ range }}" hidden></div>
+<noscript><p class="msg error">Zet JavaScript aan om de grafiek te zien. De cijfers hierboven en de CSV-download werken ook zonder.</p></noscript>
+<script src="/static/echarts.min.js"></script>
+<script src="/static/echarts-nl.js"></script>
+<script src="/static/history.js"></script>
+{% else %}
+<div class="card"><p>Geen metingen in deze periode.</p></div>
+{% endif %}
+{% endif %}
+{% endblock %}

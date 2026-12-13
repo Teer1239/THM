@@ -21,6 +21,7 @@ use serde::Deserialize;
 use std::net::SocketAddr;
 use std::sync::OnceLock;
 
+mod dashboard;
 mod devices_page;
 
 /// Name of the login cookie. The `__Host-` prefix makes browsers refuse the
@@ -29,7 +30,10 @@ pub const COOKIE: &str = "__Host-thm";
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(home))
+        .route("/", get(dashboard::home))
+        .route("/geschiedenis", get(dashboard::history))
+        .route("/geschiedenis/data", get(dashboard::history_data))
+        .route("/geschiedenis/export.csv", get(dashboard::history_csv))
         .route("/inloggen", get(login_page).post(login_submit))
         .route("/uitloggen", post(logout))
         .route("/wachtwoord", get(password_page).post(password_submit))
@@ -43,6 +47,9 @@ pub fn router(state: AppState) -> Router {
         .route("/apparaten", get(devices_page::devices_page))
         .route("/apparaten/{id}/interval", post(devices_page::set_interval))
         .route("/static/app.css", get(stylesheet))
+        .route("/static/history.js", get(history_script))
+        .route("/static/echarts.min.js", get(echarts_script))
+        .route("/static/echarts-nl.js", get(echarts_dutch))
         .fallback(not_found)
         .layer(middleware::from_fn(check_origin))
         .with_state(state)
@@ -287,22 +294,35 @@ async fn stylesheet() -> Response {
         .into_response()
 }
 
-// ---------------------------------------------------------------- home ---
-
-#[derive(Template)]
-#[template(path = "home.html")]
-struct HomePage {
-    nav: Option<Nav>,
-    name: String,
-    role: &'static str,
+/// Serves a JavaScript file that is built into the program.
+fn script(body: &'static str) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        body,
+    )
+        .into_response()
 }
 
-async fn home(auth: Auth) -> Response {
-    render(&HomePage {
-        name: auth.user.display_name.clone(),
-        role: auth.user.role().label(),
-        nav: auth.nav("overzicht"),
-    })
+/// Draws the history chart (our own code).
+async fn history_script() -> Response {
+    script(include_str!("../static/history.js"))
+}
+
+/// Apache ECharts, the chart library (Apache 2.0 license, see
+/// `static/vendor/echarts/`). Served from the Pi itself, so no outside
+/// website is involved and the strict security policy can stay.
+async fn echarts_script() -> Response {
+    script(include_str!(
+        "../static/vendor/echarts/echarts.common.min.js"
+    ))
+}
+
+/// Dutch texts for ECharts (month names, "Herstel zoom", ...).
+async fn echarts_dutch() -> Response {
+    script(include_str!("../static/vendor/echarts/langNL.js"))
 }
 
 // --------------------------------------------------------------- login ---

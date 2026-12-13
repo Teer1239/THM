@@ -10,6 +10,7 @@ pub mod climate;
 pub mod db;
 pub mod devices;
 pub mod rate_limit;
+pub mod readings;
 pub mod secrets;
 pub mod web;
 
@@ -65,13 +66,16 @@ pub fn app(state: AppState) -> Router {
     };
     api::router(state.clone())
         .merge(web::router(state))
-        // Only load styles, images and forms from this site; no scripts at all
-        // for now; never show this site inside a frame on another site.
+        // Only load styles, scripts, images and data from this site itself
+        // (no inline scripts); never show this site inside a frame elsewhere.
         .layer(always(
             header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; \
-             frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; \
+             img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         ))
+        // Send text compressed (gzip) when the browser supports it: the chart
+        // library shrinks from about 700 KB to about 240 KB, which helps on a phone.
+        .layer(tower_http::compression::CompressionLayer::new())
         // Browsers must always use HTTPS for this site (for one year).
         .layer(always(
             header::STRICT_TRANSPORT_SECURITY,
