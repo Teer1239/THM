@@ -99,6 +99,15 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve { listen } => {
+            // Outside weather, if a location is configured (see src/weather.rs).
+            match storage_monitor::weather::location_from_env() {
+                Some(loc) => {
+                    tokio::spawn(storage_monitor::weather::run(pool.clone(), loc));
+                }
+                None => tracing::info!(
+                    "outside weather off (set THM_WEATHER_LAT and THM_WEATHER_LON to turn it on)"
+                ),
+            }
             let app = storage_monitor::app(AppState::new(pool, &secrets.session_key))
                 .layer(tower_http::trace::TraceLayer::new_for_http());
             let listener = tokio::net::TcpListener::bind(&listen)

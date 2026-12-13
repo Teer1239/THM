@@ -20,6 +20,11 @@ services:
       - thm-data:/data
     environment:
       RUST_LOG: storage_monitor=info,tower_http=info
+      # Location for the outside weather line (decimal degrees). Put the real
+      # values in a `.env` file next to this file (see .env.example); it is
+      # not committed, so the location stays out of the public repository.
+      THM_WEATHER_LAT: ${THM_WEATHER_LAT:-}
+      THM_WEATHER_LON: ${THM_WEATHER_LON:-}
     # Hardening: the container cannot change its own files, gain privileges,
     # or use any special kernel capabilities.
     read_only: true

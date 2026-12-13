@@ -1,9 +1,47 @@
 {% extends "base.html" %}
 {% block title %}Overzicht{% endblock %}
 {% block content %}
-<h1>Welkom, {{ name }}</h1>
+{% if !has_device %}
+<h1>Overzicht</h1>
 <div class="card">
-  <p>Je bent ingelogd als <strong>{{ role }}</strong>.</p>
-  <p class="hint">Hier komen straks de actuele temperatuur, de luchtvochtigheid en de grafiek met de geschiedenis.</p>
+  <p>Er is nog geen sensor gekoppeld, dus er zijn nog geen metingen.</p>
+  {% if is_admin %}<p class="hint">Voeg een sensor toe op de Pi met <code>storage-monitor device add &lt;naam&gt;</code>.</p>{% endif %}
 </div>
+{% else %}
+<div class="title-row">
+  <h1>{{ device_name }}</h1>
+  {% if choices.len() > 1 %}
+  <form method="get" action="/" class="picker">
+    <label for="apparaat">Opslagruimte</label>
+    <select id="apparaat" name="apparaat">
+      {% for c in choices %}<option value="{{ c.0 }}" {% if c.0 == device_id %}selected{% endif %}>{{ c.1 }}</option>{% endfor %}
+    </select>
+    <button class="quiet" type="submit">Toon</button>
+  </form>
+  {% endif %}
+</div>
+
+<p class="status {{ light }}" role="status"><span class="dot" aria-hidden="true"></span>{{ status_text }}</p>
+
+{% if let Some(c) = current %}
+<div class="tiles">
+  <div class="card tile">
+    <p class="tile-label">Temperatuur</p>
+    <p class="tile-value">{{ c.temp }}<span class="unit"> °C</span></p>
+  </div>
+  <div class="card tile">
+    <p class="tile-label">Luchtvochtigheid</p>
+    <p class="tile-value">{{ c.rh }}<span class="unit"> %</span></p>
+  </div>
+  <div class="card tile">
+    <p class="tile-label">Kans op schimmel</p>
+    <p class="tile-value"><span class="badge {{ c.mould_class }}">{{ c.mould_label }}</span></p>
+    <p class="hint">{{ c.mould_advice }}</p>
+  </div>
+</div>
+<p class="hint">Laatste meting: {{ c.measured }} ({{ c.measured_ago }}){% if let Some(o) = outside %} · Buiten: {{ o }}{% endif %}</p>
+{% endif %}
+
+<p><a class="button" href="/geschiedenis?apparaat={{ device_id }}">Bekijk de geschiedenis</a></p>
+{% endif %}
 {% endblock %}
