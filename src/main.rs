@@ -108,6 +108,23 @@ async fn main() -> anyhow::Result<()> {
                     "outside weather off (set THM_WEATHER_LAT and THM_WEATHER_LON to turn it on)"
                 ),
             }
+            // Telegram bot, if a token is configured (see src/telegram.rs).
+            match std::env::var("THM_TELEGRAM_TOKEN")
+                .ok()
+                .filter(|t| !t.trim().is_empty())
+            {
+                Some(token) => {
+                    let api = std::env::var("THM_TELEGRAM_API")
+                        .unwrap_or_else(|_| "https://api.telegram.org".into());
+                    let bot = storage_monitor::telegram::Bot::new(&api, token.trim())?;
+                    tokio::spawn(storage_monitor::telegram::run(
+                        pool.clone(),
+                        bot,
+                        cli.data_dir.clone(),
+                    ));
+                }
+                None => tracing::info!("Telegram off (set THM_TELEGRAM_TOKEN to turn it on)"),
+            }
             let app = storage_monitor::app(AppState::new(pool, &secrets.session_key))
                 .layer(tower_http::trace::TraceLayer::new_for_http());
             let listener = tokio::net::TcpListener::bind(&listen)

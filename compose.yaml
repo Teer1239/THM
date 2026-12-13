@@ -25,6 +25,8 @@ services:
       # not committed, so the location stays out of the public repository.
       THM_WEATHER_LAT: ${THM_WEATHER_LAT:-}
       THM_WEATHER_LON: ${THM_WEATHER_LON:-}
+      # Telegram bot token from @BotFather, also only in `.env`.
+      THM_TELEGRAM_TOKEN: ${THM_TELEGRAM_TOKEN:-}
     # Hardening: the container cannot change its own files, gain privileges,
     # or use any special kernel capabilities.
     read_only: true
