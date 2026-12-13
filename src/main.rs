@@ -67,6 +67,9 @@ enum DeviceCommand {
     Rotate { name: String },
     /// Block a device from uploading.
     Revoke { name: String },
+    /// Set how many minutes the device waits between uploads (1 to 1440).
+    /// The device picks it up with its next upload.
+    SetInterval { name: String, minutes: i64 },
 }
 
 // `#[tokio::main]` starts the async runtime that runs the web server.
@@ -159,6 +162,23 @@ async fn main() -> anyhow::Result<()> {
                 devices::revoke(&pool, &name).await?;
                 println!("Device '{name}' revoked.");
             }
+            DeviceCommand::SetInterval { name, minutes } => {
+                let device = devices::find_by_name(&pool, &name)
+                    .await?
+                    .with_context(|| format!("no device named '{name}'"))?;
+                devices::set_interval(&pool, device.id, minutes.saturating_mul(60)).await?;
+                auth::audit(
+                    &pool,
+                    Some("(Pi)"),
+                    "Meetinterval gewijzigd",
+                    &format!("{name}: {minutes} min"),
+                    None,
+                )
+                .await?;
+                println!(
+                    "Device '{name}' will upload every {minutes} minutes from its next upload."
+                );
+            }
             DeviceCommand::List => {
                 let list = devices::list(&pool).await?;
                 if list.is_empty() {
@@ -175,7 +195,12 @@ async fn main() -> anyhow::Result<()> {
                         .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
                         .map(|t| t.to_rfc3339())
                         .unwrap_or_else(|| "never".into());
-                    println!("{:<20} {:<8} last seen: {seen}", d.name, status);
+                    println!(
+                        "{:<20} {:<8} every {:>4} min  last seen: {seen}",
+                        d.name,
+                        status,
+                        d.interval_s / 60
+                    );
                 }
             }
         },

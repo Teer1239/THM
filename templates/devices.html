@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Apparaten{% endblock %}
+{% block content %}
+<h1>Apparaten</h1>
+{% if let Some(error) = error %}<p class="msg error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(ok) = ok %}<p class="msg ok" role="status">{{ ok }}</p>{% endif %}
+
+{% if devices.is_empty() %}
+<div class="card">
+  <p>Er zijn nog geen apparaten. Voeg er een toe op de Pi met <code>storage-monitor device add &lt;naam&gt;</code>.</p>
+</div>
+{% endif %}
+
+{% for d in devices %}
+<section class="card device">
+  <h2>{{ d.name }} {% if !d.active %}<span class="tag off">Geblokkeerd</span>{% endif %}</h2>
+  <dl class="facts">
+    <div><dt>Laatste contact</dt><dd>{{ d.last_seen }}</dd></div>
+    <div><dt>Batterij</dt><dd>{{ d.battery }}</dd></div>
+    <div><dt>Signaal</dt><dd>{{ d.signal }}</dd></div>
+    <div><dt>Meetinterval</dt><dd>elke {{ d.interval_min }} min</dd></div>
+  </dl>
+
+  <form class="interval" method="post" action="/apparaten/{{ d.id }}/interval">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="interval-{{ d.id }}">Uploaden elke</label>
+    <input id="interval-{{ d.id }}" name="minutes" type="number" inputmode="numeric"
+           min="{{ min_minutes }}" max="{{ max_minutes }}" value="{{ d.interval_min }}">
+    <span>minuten</span>
+    <button class="quiet" type="submit">Opslaan</button>
+  </form>
+  <p class="hint">Het apparaat neemt een nieuw interval over bij zijn volgende upload. Een korter interval kost meer batterij.</p>
+
+  {% if !d.history.is_empty() %}
+  <details>
+    <summary class="plain">Geschiedenis batterij en signaal</summary>
+    <table class="stack">
+      <thead><tr><th>Tijd</th><th>Batterij</th><th>Signaal</th></tr></thead>
+      <tbody>
+      {% for r in d.history %}
+      <tr>
+        <td data-label="Tijd">{{ r.at }}</td>
+        <td data-label="Batterij">{{ r.battery }}</td>
+        <td data-label="Signaal">{{ r.signal }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

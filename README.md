@@ -60,6 +60,10 @@ cargo run -- serve
 
 # 3. In a second terminal: fill 7 days of fake history, then send every 10 s
 cargo run --bin fake-sensor -- --key <KEY> --backfill-days 7 --interval 10
+
+# Or behave like the real sensor: wait as long as the server says. Change
+# "Uploaden elke ... minuten" on the Apparaten page and watch it follow.
+cargo run --bin fake-sensor -- --key <KEY> --live
 ```
 
 The database and its keys go in a `data/` folder in the current folder
@@ -78,6 +82,7 @@ The database and its keys go in a `data/` folder in the current folder
 | `storage-monitor device list` | Show sensors and when they last reported |
 | `storage-monitor device rotate <name>` | New key; the old one stops working |
 | `storage-monitor device revoke <name>` | Block a sensor |
+| `storage-monitor device set-interval <name> <minutes>` | Upload interval sent to the sensor (also on the Apparaten page) |
 | `storage-monitor healthcheck` | Exit 0 if the server answers (used by Docker) |
 
 In Docker, put `docker compose exec app` in front of each command.
@@ -88,12 +93,14 @@ In Docker, put `docker compose exec app` in front of each command.
 | --- | --- |
 | `src/main.rs` | Command-line commands and starting the server |
 | `src/api.rs` | Upload endpoint and its checks |
-| `src/devices.rs` | Devices and API keys (only hashes are stored) |
+| `src/devices.rs` | Devices, API keys (only hashes are stored), upload interval, battery/signal history |
+| `src/climate.rs` | Dew point and mould risk calculation |
 | `src/db.rs` | Opening the encrypted SQLite database and running migrations |
 | `src/secrets.rs` | Generating and loading the secret keys |
 | `src/rate_limit.rs` | Simple limits: uploads per device, failed logins |
 | `src/auth.rs` | Users, roles, passwords (Argon2id), sessions, audit log |
 | `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
+| `src/web/devices_page.rs` | The admin page "Apparaten" |
 | `templates/`, `static/` | HTML templates and the stylesheet |
 | `src/bin/fake-sensor.rs` | Pretend sensor for testing |
 | `migrations/` | Database tables (SQL) |
