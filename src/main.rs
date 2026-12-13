@@ -77,6 +77,9 @@ enum DeviceCommand {
     /// Set how many minutes the device waits between uploads (1 to 1440).
     /// The device picks it up with its next upload.
     SetInterval { name: String, minutes: i64 },
+    /// Set how many minutes the device waits between measurements (1 to 1440).
+    /// The device picks it up with its next upload.
+    SetMeasure { name: String, minutes: i64 },
 }
 
 // `#[tokio::main]` starts the async runtime that runs the web server.
@@ -242,13 +245,30 @@ async fn main() -> anyhow::Result<()> {
                 auth::audit(
                     &pool,
                     Some("(Pi)"),
-                    "Meetinterval gewijzigd",
+                    "Uploadinterval gewijzigd",
                     &format!("{name}: {minutes} min"),
                     None,
                 )
                 .await?;
                 println!(
                     "Device '{name}' will upload every {minutes} minutes from its next upload."
+                );
+            }
+            DeviceCommand::SetMeasure { name, minutes } => {
+                let device = devices::find_by_name(&pool, &name)
+                    .await?
+                    .with_context(|| format!("no device named '{name}'"))?;
+                devices::set_measure(&pool, device.id, minutes.saturating_mul(60)).await?;
+                auth::audit(
+                    &pool,
+                    Some("(Pi)"),
+                    "Meetinterval gewijzigd",
+                    &format!("{name}: {minutes} min"),
+                    None,
+                )
+                .await?;
+                println!(
+                    "Device '{name}' will measure every {minutes} minutes from its next upload."
                 );
             }
             DeviceCommand::List => {
@@ -268,10 +288,12 @@ async fn main() -> anyhow::Result<()> {
                         .map(|t| t.to_rfc3339())
                         .unwrap_or_else(|| "never".into());
                     println!(
-                        "{:<20} {:<8} every {:>4} min  last seen: {seen}",
+                        "{:<20} {:<8} measure {:>4} min  upload {:>4} min  fw {:<10} last seen: {seen}",
                         d.name,
                         status,
-                        d.interval_s / 60
+                        d.measure_s / 60,
+                        d.interval_s / 60,
+                        d.fw.as_deref().unwrap_or("-"),
                     );
                 }
             }

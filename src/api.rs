@@ -41,6 +41,8 @@ pub struct UploadRequest {
     pub readings: Vec<ReadingIn>,
     pub battery_v: Option<f64>,
     pub rssi_dbm: Option<i64>,
+    /// Firmware version, for example "1.0.3". Shown on the admin page.
+    pub fw: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -116,6 +118,14 @@ fn validate(req: &UploadRequest, now: i64) -> Result<Vec<(i64, f64, f64)>, ApiEr
     if req.rssi_dbm.is_some_and(|v| !(-200..=0).contains(&v)) {
         return Err(bad("rssi_dbm out of range"));
     }
+    // Only plain printable characters, so the text is safe to show anywhere.
+    if req.fw.as_deref().is_some_and(|fw| {
+        fw.is_empty() || fw.len() > devices::MAX_FW_LEN || !fw.chars().all(|c| c.is_ascii_graphic())
+    }) {
+        return Err(bad(
+            "fw must be 1 to 32 printable characters without spaces",
+        ));
+    }
 
     let mut out = Vec::with_capacity(req.readings.len());
     for r in &req.readings {
@@ -176,13 +186,15 @@ async fn upload_readings(
     let updated = sqlx::query(
         "UPDATE devices
          SET last_seq = ?, last_seen_at = ?,
-             battery_v = COALESCE(?, battery_v), rssi_dbm = COALESCE(?, rssi_dbm)
+             battery_v = COALESCE(?, battery_v), rssi_dbm = COALESCE(?, rssi_dbm),
+             fw = COALESCE(?, fw)
          WHERE id = ? AND (last_seq IS NULL OR last_seq < ?)",
     )
     .bind(req.seq)
     .bind(now)
     .bind(req.battery_v)
     .bind(req.rssi_dbm)
+    .bind(&req.fw)
     .bind(device.id)
     .bind(req.seq)
     .execute(&mut *tx)
@@ -228,6 +240,12 @@ async fn upload_readings(
         "duplicates": readings.len() as u64 - stored,
         // Settings the admin chose for this device. The device should use
         // them from now on, so they can be changed without a visit.
-        "settings": { "interval_s": device.interval_s },
+        "settings": {
+            "interval_s": device.interval_s,
+            "measure_s": device.measure_s,
+        },
+        // The server's clock, so the device can set its own without relying
+        // on the mobile network. Whole seconds, UTC.
+        "server_time": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     })))
 }

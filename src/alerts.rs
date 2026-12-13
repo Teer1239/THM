@@ -24,8 +24,15 @@ use std::path::Path;
 /// How often an ongoing problem is repeated.
 pub const REPEAT_SECS: i64 = 6 * 3600;
 /// Readings older than this are too old to judge temperature or humidity;
-/// the "geen verbinding" alert covers that case.
+/// the "geen verbinding" alert covers that case. Devices that upload less
+/// often get a longer window (see `device_checks`).
 const FRESH_SECS: i64 = 2 * 3600;
+/// Below this battery voltage the admins get a "batterij bijna leeg" message.
+/// A Li-ion 18650 cell is roughly 15 % full at 3.5 V.
+pub const LOW_BATTERY_V: f64 = 3.5;
+/// The battery counts as fine again from this voltage. The gap stops the
+/// message from flapping on and off around the limit.
+pub const BATTERY_OK_V: f64 = 3.7;
 
 /// What happened to a problem since the last check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,16 +142,18 @@ async fn device_checks(
 ) -> anyhow::Result<Vec<Check>> {
     let name = &d.name;
     let latest = readings::latest(db, d.id).await?;
+    let silent_after = lim.no_data_secs(d.interval_s);
     let fresh = latest
         .as_ref()
-        .filter(|r| now - r.measured_at <= FRESH_SECS);
+        .filter(|r| now - r.measured_at <= FRESH_SECS.max(silent_after));
     let mut checks = Vec::new();
 
-    // No contact for an hour. Not urgent: often just the mobile network.
+    // No contact for an hour (or two missed uploads, whichever is longer).
+    // Not urgent: often just the mobile network.
     checks.push(Check {
         kind: "verbinding",
         urgent: false,
-        present: d.last_seen_at.map(|t| now - t > lim.no_data_minutes * 60),
+        present: d.last_seen_at.map(|t| now - t > silent_after),
         start: format!(
             "⚠️ Geen verbinding met de sensor in {name} sinds {}.",
             d.last_seen_at.map(local_time).unwrap_or_default()
@@ -230,6 +239,32 @@ async fn device_checks(
     Ok(checks)
 }
 
+/// The battery check. Only admins get it: battery voltage is a technical
+/// detail, and they are the ones who charge or swap the battery.
+fn battery_check(d: &Device) -> Check {
+    let name = &d.name;
+    let v = d.battery_v.unwrap_or_default();
+    Check {
+        kind: "batterij",
+        urgent: false,
+        // Between the two limits nothing changes, so it does not flap.
+        present: d.battery_v.and_then(|v| {
+            if v < LOW_BATTERY_V {
+                Some(true)
+            } else if v >= BATTERY_OK_V {
+                Some(false)
+            } else {
+                None
+            }
+        }),
+        start: format!(
+            "🔋 De batterij van de sensor in {name} is bijna leeg ({}). Laad hem op of zet de stroom aan.",
+            format!("{v:.2} V").replace('.', ",")
+        ),
+        end: format!("✅ De batterij van de sensor in {name} is weer opgeladen."),
+    }
+}
+
 /// Turns state changes into messages.
 async fn apply(
     db: &SqlitePool,
@@ -254,6 +289,7 @@ async fn apply(
 /// Checks every active sensor. Returns the messages to send.
 pub async fn check_devices(db: &SqlitePool, now: i64) -> anyhow::Result<Vec<Note>> {
     let users = notify::everyone(db).await?;
+    let admins = notify::admins(db).await?;
     let lim = limits::load(db).await?;
     let mut notes = Vec::new();
     for d in devices::list(db).await? {
@@ -262,6 +298,7 @@ pub async fn check_devices(db: &SqlitePool, now: i64) -> anyhow::Result<Vec<Note
         }
         let checks = device_checks(db, &d, &lim, now).await?;
         notes.extend(apply(db, d.id, checks, &users, now).await?);
+        notes.extend(apply(db, d.id, vec![battery_check(&d)], &admins, now).await?);
     }
     Ok(notes)
 }
@@ -437,7 +474,8 @@ pub async fn status_text(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
             continue;
         };
         let risk = MouldRisk::from_reading(r.temp_c, r.rh);
-        let (_, status) = crate::web::dashboard::status(Some(&r), d.last_seen_at, &lim, now);
+        let (_, status) =
+            crate::web::dashboard::status(Some(&r), d.last_seen_at, d.interval_s, &lim, now);
         parts.push(format!(
             "{}: {}\nTemperatuur {} °C, luchtvochtigheid {:.0} %\nKans op schimmel: {}\nLaatste meting: {} ({})",
             d.name,

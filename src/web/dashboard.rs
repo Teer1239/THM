@@ -86,6 +86,7 @@ impl Light {
 pub fn status(
     latest: Option<&Reading>,
     last_seen: Option<i64>,
+    interval_s: i64,
     lim: &Limits,
     now: i64,
 ) -> (Light, &'static str) {
@@ -93,7 +94,7 @@ pub fn status(
     let (Some(r), Some(silent)) = (latest, silent_for) else {
         return (Light::Alarm, "Nog geen metingen ontvangen");
     };
-    if silent > lim.no_data_minutes * 60 {
+    if silent > lim.no_data_secs(interval_s) {
         return (Light::Alarm, "Geen verbinding met de sensor");
     }
     if r.temp_c < lim.temp_min_c {
@@ -179,7 +180,13 @@ pub async fn home(
         Err(err) => return server_error(err),
     };
     let now = devices::now();
-    let (light, status_text) = status(latest.as_ref(), device.last_seen_at, &lim, now);
+    let (light, status_text) = status(
+        latest.as_ref(),
+        device.last_seen_at,
+        device.interval_s,
+        &lim,
+        now,
+    );
     let current = latest.map(|r| {
         let risk = MouldRisk::from_reading(r.temp_c, r.rh);
         Current {
@@ -474,11 +481,15 @@ mod tests {
     #[test]
     fn traffic_light() {
         let now = 10_000;
-        assert_eq!(status(None, None, &Limits::default(), now).0, Light::Alarm);
+        assert_eq!(
+            status(None, None, 900, &Limits::default(), now).0,
+            Light::Alarm
+        );
         assert_eq!(
             status(
                 Some(&r(10.0, 60.0)),
                 Some(now - 60),
+                900,
                 &Limits::default(),
                 now
             )
@@ -490,6 +501,34 @@ mod tests {
             status(
                 Some(&r(10.0, 60.0)),
                 Some(now - 3700),
+                900,
+                &Limits::default(),
+                now
+            )
+            .0,
+            Light::Alarm
+        );
+        // A device that uploads every 3 hours is not "silent" after 1 hour.
+        assert_eq!(
+            status(
+                Some(&r(10.0, 60.0)),
+                Some(now - 3700),
+                3 * 3600,
+                &Limits::default(),
+                now
+            )
+            .0,
+            Light::Goed
+        );
+        assert_eq!(
+            status(Some(&r(1.0, 60.0)), Some(now), 900, &Limits::default(), now).0,
+            Light::Alarm
+        );
+        assert_eq!(
+            status(
+                Some(&r(31.0, 60.0)),
+                Some(now),
+                900,
                 &Limits::default(),
                 now
             )
@@ -497,19 +536,25 @@ mod tests {
             Light::Alarm
         );
         assert_eq!(
-            status(Some(&r(1.0, 60.0)), Some(now), &Limits::default(), now).0,
+            status(
+                Some(&r(10.0, 82.0)),
+                Some(now),
+                900,
+                &Limits::default(),
+                now
+            )
+            .0,
             Light::Alarm
         );
         assert_eq!(
-            status(Some(&r(31.0, 60.0)), Some(now), &Limits::default(), now).0,
-            Light::Alarm
-        );
-        assert_eq!(
-            status(Some(&r(10.0, 82.0)), Some(now), &Limits::default(), now).0,
-            Light::Alarm
-        );
-        assert_eq!(
-            status(Some(&r(10.0, 77.0)), Some(now), &Limits::default(), now).0,
+            status(
+                Some(&r(10.0, 77.0)),
+                Some(now),
+                900,
+                &Limits::default(),
+                now
+            )
+            .0,
             Light::LetOp
         );
     }

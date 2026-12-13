@@ -1,7 +1,8 @@
 # Upload API
 
-This is the contract the microcontroller must follow. Any NB-IoT / LTE-M module
-that can do an HTTPS POST with a header can use it.
+This is the contract the microcontroller must follow. The planned device is a
+LilyGO T-A7670E (ESP32 with an LTE Cat-1 modem), but any device that can do an
+HTTPS POST with a header can use it.
 
 ## Request
 
@@ -19,7 +20,8 @@ Content-Type: application/json
     { "t": "2026-12-11T15:15:00Z", "temp_c": 6.3, "rh": 71.8 }
   ],
   "battery_v": 3.61,
-  "rssi_dbm": -97
+  "rssi_dbm": -97,
+  "fw": "1.0.0"
 }
 ```
 
@@ -32,6 +34,7 @@ Content-Type: application/json
 | `readings[].rh` | yes | Relative humidity in %, 0 to 100. |
 | `battery_v` | no | Battery voltage, 0 to 10. |
 | `rssi_dbm` | no | Signal strength in dBm, -200 to 0. |
+| `fw` | no | Firmware version, 1 to 32 printable characters without spaces (for example `1.0.0`). Shown on the "Apparaten" page. |
 
 Unknown fields are rejected. The device is identified by its key, so no device
 ID is sent. Bodies over 64 KB are refused.
@@ -42,7 +45,7 @@ All responses are JSON.
 
 | Status | Meaning | Body |
 | --- | --- | --- |
-| 200 | Stored | `{"stored": 2, "duplicates": 0, "settings": {"interval_s": 900}}`. A reading with a timestamp the server already has is counted as a duplicate and skipped. See [Settings](#settings). |
+| 200 | Stored | `{"stored": 2, "duplicates": 0, "settings": {"interval_s": 900, "measure_s": 900}, "server_time": "2026-12-11T15:15:04Z"}`. A reading with a timestamp the server already has is counted as a duplicate and skipped. See [Settings](#settings) and [Clock](#clock). |
 | 400 | Malformed body or values out of range | `{"error": "..."}` |
 | 401 | Missing, wrong or revoked key | `{"error": "..."}` |
 | 409 | `seq` not higher than the last accepted one | `{"error": "seq already used"}` |
@@ -57,7 +60,29 @@ they can be changed without visiting the storage unit.
 
 | Setting | Meaning |
 | --- | --- |
-| `interval_s` | Seconds to wait before the next upload, 60 to 86400. Default 900 (15 minutes). |
+| `interval_s` | Seconds between uploads, 60 to 86400. Default 900 (15 minutes). |
+| `measure_s` | Seconds between measurements, 60 to 86400. Default 900 (15 minutes). |
+
+Measuring costs almost no power; uploading does. A battery device can measure
+every 15 minutes and upload a batch every hour. If `interval_s / measure_s` is
+more than 96, split the batch over several uploads.
+
+The "geen verbinding" alert waits for the limit set on the Grenswaarden page
+(default 60 minutes), or for two missed uploads plus 5 minutes if that is
+longer.
+
+## Clock
+
+Every 200 answer has `server_time`, the server's UTC time in whole seconds.
+The device can set its clock from it, so its reading times stay right even
+when the mobile network gives no time. The first upload after a cold start can
+send a single reading without `t`; the server then uses the time it received
+it.
+
+## Low battery
+
+When `battery_v` drops below 3.5 V, admins get a Telegram message "batterij
+bijna leeg". The all-clear follows once it is back at 3.7 V or more.
 
 New settings may be added later; a device should ignore settings it does not
 know.
@@ -71,8 +96,12 @@ them; they help find a weak battery or a bad antenna position.
 ## Retries
 
 A device should retry on network errors, 429 and 5xx (with a growing delay),
-and keep the readings until it gets a 200. It should not retry 400, 401 or 409
-with the same body.
+and keep the readings until it gets a 200. It should not retry 400 or 401 with
+the same body.
+
+A 409 usually means an earlier upload did arrive but its answer was lost. Raise
+`seq` and send the same readings again: the server skips the ones it already
+has (they count as duplicates).
 
 ## Getting a key
 

@@ -518,7 +518,24 @@ async fn admin_sees_devices_and_changes_interval() {
     .await;
     assert_eq!(r.status, 403);
 
+    // The measure interval has its own form.
+    let r = send(
+        &app,
+        "POST",
+        &format!("/apparaten/{id}/meten"),
+        &admin,
+        &[("csrf", &csrf), ("minutes", "10")],
+    )
+    .await;
+    assert_eq!(r.location, "/apparaten?ok=meten");
+    let d = storage_monitor::devices::find_by_name(&pool, "opslag-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((d.measure_s, d.interval_s), (600, 1800));
+
     let log = send(&app, "GET", "/logboek", &admin, &[]).await;
+    assert!(log.body.contains("Uploadinterval gewijzigd"));
     assert!(log.body.contains("Meetinterval gewijzigd"));
 }
 

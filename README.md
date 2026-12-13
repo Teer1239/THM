@@ -1,7 +1,7 @@
 # THM: temperature and humidity monitor
 
 Monitors temperature and humidity in a remote storage unit. A cellular
-(NB-IoT / LTE-M) sensor uploads readings to a Rust server on a Raspberry Pi 4,
+(LTE Cat-1, LilyGO T-A7670E) sensor uploads readings to a Rust server on a Raspberry Pi 4,
 which shows them on a Dutch website and sends alerts via Telegram.
 
 Status: **all 6 milestones built** (upload API, login and users, device health,
@@ -18,7 +18,7 @@ Everyone logs in; there is no self sign-up. The admin creates all accounts.
 | Geschiedenis | everyone | Zoomable charts with the outside weather beside them, CSV download |
 | Telegram | everyone | Link your Telegram, set quiet hours |
 | Grenswaarden | operator, admin | When alerts are sent: temperature, humidity, how long, no contact |
-| Apparaten | admin | Sensors, battery and signal, upload interval |
+| Apparaten | admin | Sensors, battery and signal, firmware version, measure and upload interval |
 | Gebruikers, Logboek | admin | Accounts, password resets, audit log |
 
 Roles: **Beheerder** (admin), **Operator** and **Kijker** (viewer). Viewers and
@@ -135,6 +135,7 @@ The database and its keys go in a `data/` folder in the current folder
 | `storage-monitor device rotate <name>` | New key; the old one stops working |
 | `storage-monitor device revoke <name>` | Block a sensor |
 | `storage-monitor device set-interval <name> <minutes>` | Upload interval sent to the sensor (also on the Apparaten page) |
+| `storage-monitor device set-measure <name> <minutes>` | Measure interval sent to the sensor (also on the Apparaten page) |
 | `storage-monitor backup` | Back up to the USB stick now (normally every night at 03:00) |
 | `storage-monitor restore <file>` | Put a backup back (stop the app first, see docs/deploy.md) |
 | `storage-monitor healthcheck` | Exit 0 if the server answers (used by Docker) |
@@ -147,7 +148,7 @@ In Docker, put `docker compose exec app` in front of each command.
 | --- | --- |
 | `src/main.rs` | Command-line commands and starting the server |
 | `src/api.rs` | Upload endpoint and its checks |
-| `src/devices.rs` | Devices, API keys (only hashes are stored), upload interval, battery/signal history |
+| `src/devices.rs` | Devices, API keys (only hashes are stored), measure and upload interval, firmware version, battery/signal history |
 | `src/climate.rs` | Dew point and mould risk calculation |
 | `src/db.rs` | Opening the encrypted SQLite database and running migrations |
 | `src/secrets.rs` | Generating and loading the secret keys |

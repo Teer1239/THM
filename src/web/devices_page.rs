@@ -1,5 +1,5 @@
 //! The admin page "Apparaten": every sensor with its last contact, battery,
-//! signal strength and upload interval. Only admins see this page, because it
+//! signal strength, firmware version and its measure and upload intervals. Only admins see this page, because it
 //! shows technical details that viewers and operators do not need.
 
 use super::{Admin, ClientIp, Nav, Notice, local_time, render, server_error};
@@ -29,6 +29,8 @@ struct DeviceRow {
     battery: String,
     signal: String,
     interval_min: i64,
+    measure_min: i64,
+    fw: String,
     history: Vec<ReportRow>,
 }
 
@@ -82,6 +84,8 @@ pub async fn devices_page(
             battery: volts(d.battery_v),
             signal: signal(d.rssi_dbm),
             interval_min: d.interval_s / 60,
+            measure_min: d.measure_s / 60,
+            fw: d.fw.unwrap_or_else(|| "–".into()),
             history: history
                 .into_iter()
                 .map(|r| ReportRow {
@@ -104,6 +108,9 @@ pub async fn devices_page(
         }),
         ok: notice.ok.as_deref().and_then(|c| match c {
             "interval" => Some(
+                "Het uploadinterval is opgeslagen. Het apparaat neemt het over bij de volgende upload.",
+            ),
+            "meten" => Some(
                 "Het meetinterval is opgeslagen. Het apparaat neemt het over bij de volgende upload.",
             ),
             _ => None,
@@ -120,11 +127,39 @@ pub struct IntervalForm {
 }
 
 pub async fn set_interval(
+    state: State<AppState>,
+    ip: ClientIp,
+    admin: Admin,
+    id: Path<i64>,
+    form: Form<IntervalForm>,
+) -> Response {
+    save_interval(state, ip, admin, id, form, Which::Upload).await
+}
+
+pub async fn set_measure(
+    state: State<AppState>,
+    ip: ClientIp,
+    admin: Admin,
+    id: Path<i64>,
+    form: Form<IntervalForm>,
+) -> Response {
+    save_interval(state, ip, admin, id, form, Which::Measure).await
+}
+
+/// Which of the two device intervals a form changes.
+#[derive(Clone, Copy)]
+enum Which {
+    Upload,
+    Measure,
+}
+
+async fn save_interval(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Admin(auth): Admin,
     Path(id): Path<i64>,
     Form(form): Form<IntervalForm>,
+    which: Which,
 ) -> Response {
     if let Err(resp) = auth.check_csrf(&form.csrf) {
         return resp;
@@ -143,20 +178,30 @@ pub async fn set_interval(
     let Some(device) = device else {
         return Redirect::to("/apparaten?e=onbekend").into_response();
     };
-    if let Err(err) = devices::set_interval(&state.db, id, seconds).await {
+    let (saved, what, old, ok) = match which {
+        Which::Upload => (
+            devices::set_interval(&state.db, id, seconds).await,
+            "Uploadinterval gewijzigd",
+            device.interval_s,
+            "interval",
+        ),
+        Which::Measure => (
+            devices::set_measure(&state.db, id, seconds).await,
+            "Meetinterval gewijzigd",
+            device.measure_s,
+            "meten",
+        ),
+    };
+    if let Err(err) = saved {
         return server_error(err);
     }
     let _ = auth::audit(
         &state.db,
         Some(&auth.user.username),
-        "Meetinterval gewijzigd",
-        &format!(
-            "{}: {} → {minutes} min",
-            device.name,
-            device.interval_s / 60
-        ),
+        what,
+        &format!("{}: {} → {minutes} min", device.name, old / 60),
         ip.as_deref(),
     )
     .await;
-    Redirect::to("/apparaten?ok=interval").into_response()
+    Redirect::to(&format!("/apparaten?ok={ok}")).into_response()
 }

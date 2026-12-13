@@ -23,11 +23,22 @@ pub struct Device {
     pub rssi_dbm: Option<i64>,
     /// Seconds between uploads. Sent back to the device after every upload.
     pub interval_s: i64,
+    /// Seconds between measurements. Also sent back after every upload.
+    pub measure_s: i64,
+    /// Firmware version the device last reported, if any.
+    pub fw: Option<String>,
 }
 
-/// Shortest and longest upload interval the admin may set (1 minute to 24 hours).
+/// The columns that make up a `Device`, for every query that loads one.
+const COLUMNS: &str = "id, name, created_at, revoked_at, last_seq, last_seen_at, \
+                       battery_v, rssi_dbm, interval_s, measure_s, fw";
+
+/// Shortest and longest upload or measure interval the admin may set
+/// (1 minute to 24 hours).
 pub const MIN_INTERVAL_S: i64 = 60;
 pub const MAX_INTERVAL_S: i64 = 24 * 3600;
+/// Longest firmware version text a device may send.
+pub const MAX_FW_LEN: usize = 32;
 
 /// One upload's battery voltage and signal strength.
 #[derive(Debug, sqlx::FromRow)]
@@ -102,20 +113,18 @@ pub async fn revoke(db: &SqlitePool, name: &str) -> anyhow::Result<()> {
 }
 
 pub async fn list(db: &SqlitePool) -> anyhow::Result<Vec<Device>> {
-    Ok(sqlx::query_as::<_, Device>(
-        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm, interval_s
-         FROM devices ORDER BY name",
+    Ok(
+        sqlx::query_as::<_, Device>(&format!("SELECT {COLUMNS} FROM devices ORDER BY name"))
+            .fetch_all(db)
+            .await?,
     )
-    .fetch_all(db)
-    .await?)
 }
 
 /// Finds the active (not revoked) device that owns this key, if any.
 pub async fn find_by_key(db: &SqlitePool, key: &str) -> anyhow::Result<Option<Device>> {
-    Ok(sqlx::query_as::<_, Device>(
-        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm, interval_s
-         FROM devices WHERE key_hash = ? AND revoked_at IS NULL",
-    )
+    Ok(sqlx::query_as::<_, Device>(&format!(
+        "SELECT {COLUMNS} FROM devices WHERE key_hash = ? AND revoked_at IS NULL"
+    ))
     .bind(hash_key(key))
     .fetch_optional(db)
     .await?)
@@ -138,14 +147,30 @@ pub async fn set_interval(db: &SqlitePool, id: i64, interval_s: i64) -> anyhow::
     Ok(())
 }
 
+/// Sets how often a device should measure. Like the upload interval, the
+/// device hears about it in the answer to its next upload.
+pub async fn set_measure(db: &SqlitePool, id: i64, measure_s: i64) -> anyhow::Result<()> {
+    if !(MIN_INTERVAL_S..=MAX_INTERVAL_S).contains(&measure_s) {
+        bail!("measure interval must be between {MIN_INTERVAL_S} and {MAX_INTERVAL_S} seconds");
+    }
+    let result = sqlx::query("UPDATE devices SET measure_s = ? WHERE id = ?")
+        .bind(measure_s)
+        .bind(id)
+        .execute(db)
+        .await?;
+    if result.rows_affected() == 0 {
+        bail!("no device with id {id}");
+    }
+    Ok(())
+}
+
 pub async fn find_by_name(db: &SqlitePool, name: &str) -> anyhow::Result<Option<Device>> {
-    Ok(sqlx::query_as::<_, Device>(
-        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm, interval_s
-         FROM devices WHERE name = ?",
+    Ok(
+        sqlx::query_as::<_, Device>(&format!("SELECT {COLUMNS} FROM devices WHERE name = ?"))
+            .bind(name)
+            .fetch_optional(db)
+            .await?,
     )
-    .bind(name)
-    .fetch_optional(db)
-    .await?)
 }
 
 /// The latest battery and signal reports of a device, newest first.
@@ -165,7 +190,7 @@ pub async fn recent_reports(
 }
 
 /// Signal strength in words, for the admin page. The limits are typical for
-/// LTE-M / NB-IoT modules; below about -110 dBm uploads start to fail.
+/// LTE modules (Cat-1, LTE-M, NB-IoT); below about -110 dBm uploads start to fail.
 pub fn signal_label(rssi_dbm: i64) -> &'static str {
     match rssi_dbm {
         r if r >= -85 => "Uitstekend",
