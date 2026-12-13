@@ -101,3 +101,5 @@ details summary.plain { color: var(--accent); }
 .chart { width: 100%; height: 300px; }
 @media (max-width: 600px) { .chart { height: 260px; } .chip.download { margin-left: 0; } }
 main a { color: var(--accent); }
+.actions label { margin: 0; }
+button.spaced { margin-top: 12px; }

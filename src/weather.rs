@@ -118,7 +118,8 @@ pub fn location_from_env() -> Option<Location> {
 }
 
 /// Runs forever in the background: fetch now (with the last 92 days the
-/// first time), then every hour. Errors are logged and tried again next hour.
+/// first time), then every hour. After an error (for example no internet yet
+/// right after the Pi starts) it tries again after 5 minutes.
 pub async fn run(db: SqlitePool, loc: Location) {
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
@@ -133,14 +134,18 @@ pub async fn run(db: SqlitePool, loc: Location) {
     };
     let mut past_days = 92;
     loop {
-        match fetch_once(&client, &db, loc, past_days).await {
+        let wait = match fetch_once(&client, &db, loc, past_days).await {
             Ok(n) => {
                 tracing::info!(hours = n, "weather: outside readings updated");
                 past_days = 1;
+                3600
             }
-            Err(err) => tracing::warn!("weather: {err:#}"),
-        }
-        tokio::time::sleep(Duration::from_secs(3600)).await;
+            Err(err) => {
+                tracing::warn!("weather: {err:#}");
+                300
+            }
+        };
+        tokio::time::sleep(Duration::from_secs(wait)).await;
     }
 }
 

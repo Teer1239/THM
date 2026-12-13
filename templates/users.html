@@ -26,7 +26,7 @@
       <div class="actions">
         <form method="post" action="/gebruikers/{{ u.id }}/rol">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <label class="hint" for="rol-{{ u.id }}" style="margin:0">Rol</label>
+          <label class="hint" for="rol-{{ u.id }}">Rol</label>
           <select id="rol-{{ u.id }}" name="role">
             {% for r in roles %}<option value="{{ r.0 }}" {% if r.0 == u.role_value %}selected{% endif %}>{{ r.1 }}</option>{% endfor %}
           </select>
@@ -77,7 +77,7 @@
       </div>
     </div>
     <p class="hint">Kijker: ziet de metingen. Operator: kan ook de alarmgrenzen aanpassen. Beheerder: kan alles, ook gebruikers beheren.</p>
-    <button type="submit" style="margin-top:12px">Gebruiker aanmaken</button>
+    <button class="spaced" type="submit">Gebruiker aanmaken</button>
   </form>
 </div>
 {% endblock %}
