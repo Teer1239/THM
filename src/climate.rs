@@ -30,12 +30,39 @@ pub enum MouldRisk {
     Hoog,
 }
 
+// The limits below come from conservation research; see "Standaard
+// drempels" in the spec for the sources.
+//
+// - Below 65 % mould cannot grow; growing mould dies back (Canadian
+//   Conservation Institute).
+// - At 75 % the fastest spores germinate in about 12 days, at 80 % in about
+//   1.5 days and at 85 % in half a day (CCI, Table 1).
+// - Cold slows growth a lot: in the Isaksson model, growth at 5 °C is about
+//   three times slower than at 20 °C.
+
 /// Humidity (%) from which the risk is "Verhoogd".
-pub const MOULD_RH_RAISED: f64 = 70.0;
+pub const MOULD_RH_RAISED: f64 = 65.0;
 /// Humidity (%) from which the risk is "Hoog".
-pub const MOULD_RH_HIGH: f64 = 80.0;
+pub const MOULD_RH_HIGH: f64 = 75.0;
 /// Below this temperature (°C) mould grows very slowly, so the level drops a step.
 pub const MOULD_COLD_C: f64 = 5.0;
+
+/// Default alert limits. Operators can change them on the "Drempels" page
+/// once that exists (milestone 4); these are the starting values.
+pub mod defaults {
+    /// "Vochtig" alert: humidity at or above this (%) ...
+    pub const HUMID_ALERT_RH: f64 = 80.0;
+    /// ... for this many hours in a row.
+    pub const HUMID_ALERT_HOURS: i64 = 6;
+    /// "Schimmelrisico" alert: mould risk "Hoog" for this many hours in a row.
+    pub const MOULD_ALERT_HOURS: i64 = 72;
+    /// Frost alert below this temperature (°C).
+    pub const TEMP_MIN_C: f64 = 2.0;
+    /// Heat alert above this temperature (°C).
+    pub const TEMP_MAX_C: f64 = 30.0;
+    /// "Geen verbinding" alert after this many minutes without a reading.
+    pub const NO_DATA_MINUTES: i64 = 60;
+}
 
 impl MouldRisk {
     /// The rule of thumb from the spec: humidity sets the level, and cold air
@@ -101,15 +128,15 @@ mod tests {
 
     #[test]
     fn mould_risk_follows_humidity() {
-        assert_eq!(MouldRisk::from_reading(15.0, 60.0), MouldRisk::Laag);
-        assert_eq!(MouldRisk::from_reading(15.0, 70.0), MouldRisk::Verhoogd);
-        assert_eq!(MouldRisk::from_reading(15.0, 85.0), MouldRisk::Hoog);
+        assert_eq!(MouldRisk::from_reading(15.0, 64.9), MouldRisk::Laag);
+        assert_eq!(MouldRisk::from_reading(15.0, 65.0), MouldRisk::Verhoogd);
+        assert_eq!(MouldRisk::from_reading(15.0, 75.0), MouldRisk::Hoog);
     }
 
     #[test]
     fn cold_air_lowers_mould_risk() {
         assert_eq!(MouldRisk::from_reading(3.0, 85.0), MouldRisk::Verhoogd);
-        assert_eq!(MouldRisk::from_reading(3.0, 75.0), MouldRisk::Laag);
+        assert_eq!(MouldRisk::from_reading(3.0, 70.0), MouldRisk::Laag);
         assert_eq!(MouldRisk::from_reading(3.0, 50.0), MouldRisk::Laag);
         assert!(MouldRisk::Hoog > MouldRisk::Verhoogd);
     }
