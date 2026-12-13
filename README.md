@@ -8,13 +8,35 @@ Status: **all 6 milestones built** (upload API, login and users, device health,
 dashboard with outside weather, Telegram alerts, backups and deployment).
 The sensor firmware comes next. Full Pi setup: [docs/deploy.md](docs/deploy.md).
 
+## What the website does
+
+Everyone logs in; there is no self sign-up. The admin creates all accounts.
+
+| Page | Who | What |
+| --- | --- | --- |
+| Overzicht | everyone | Current temperature, humidity, dew point and mould risk, with a traffic light |
+| Geschiedenis | everyone | Zoomable charts with the outside weather beside them, CSV download |
+| Telegram | everyone | Link your Telegram, set quiet hours |
+| Apparaten | admin | Sensors, battery and signal, upload interval |
+| Gebruikers, Logboek | admin | Accounts, password resets, audit log |
+
+Roles: **Beheerder** (admin), **Operator** and **Kijker** (viewer). Viewers and
+operators never see technical details like keys, voltages or error codes.
+Operators are meant to change the alert thresholds; that page is not built
+yet, so for now they see the same as viewers and the thresholds are the
+researched defaults in `src/climate.rs`.
+
 ## Run it on the Pi (Docker)
+
+This is the short version. The full step-by-step guide, with the USB stick
+for backups, Telegram and restoring, is [docs/deploy.md](docs/deploy.md).
 
 You need Docker with the compose plugin on the Pi
 (`curl -fsSL https://get.docker.com | sh`), and Tailscale.
 
 ```
 git clone https://github.com/Teer1239/THM.git && cd THM
+cp .env.example .env && nano .env     # location, Telegram token, backup folder
 docker compose up -d --build          # first build takes a while on a Pi
 docker compose ps                     # should say "healthy" after ~10 s
 docker compose exec -it app storage-monitor create-admin    # your own admin account
@@ -130,8 +152,10 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/secrets.rs` | Generating and loading the secret keys |
 | `src/rate_limit.rs` | Simple limits: uploads per device, failed logins |
 | `src/auth.rs` | Users, roles, passwords (Argon2id), sessions, audit log |
+| `src/lib.rs` | Puts the pieces together: routes and security headers |
 | `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
 | `src/web/devices_page.rs` | The admin page "Apparaten" |
+| `src/web/telegram_page.rs` | The page "Telegram" (linking, quiet hours) |
 | `src/web/dashboard.rs` | "Overzicht", "Geschiedenis" and the CSV download |
 | `src/telegram.rs` | Telegram bot: commands, linking, sending |
 | `src/alerts.rs` | Alert rules, weekly summary, Pi health, /status text |
