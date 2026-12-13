@@ -1,6 +1,8 @@
 # Container image for the storage monitor.
 #
-# Build and start on the Pi with:   docker compose up -d --build
+# GitHub builds this for every change (.github/workflows/image.yml) and the
+# Pi downloads it with `docker compose pull`. To build on the Pi itself:
+#   docker compose up -d --build
 # The first start creates the encrypted database and its secret keys in the
 # "thm-data" volume. See README.md for the full setup.
 

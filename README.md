@@ -36,7 +36,8 @@ You need Docker with the compose plugin on the Pi
 ```
 git clone https://github.com/Teer1239/THM.git && cd THM
 cp .env.example .env && nano .env     # location, Telegram token, backup folder
-docker compose up -d --build          # first build takes a while on a Pi
+docker compose pull                   # ready image, built on GitHub
+docker compose up -d
 docker compose ps                     # should say "healthy" after ~10 s
 docker compose exec -it app storage-monitor create-admin    # your own admin account
 docker compose exec app storage-monitor device add opslag-1
@@ -52,7 +53,7 @@ On the first start the container creates, inside the `thm-data` volume:
 | `secrets/session.key` | Random key that will sign login cookies |
 
 Nobody has to make up or type these keys. They stay the same across restarts
-and updates (`docker compose up -d --build` keeps the volume).
+and updates (`docker compose pull && docker compose up -d` keeps the volume).
 
 **Back up the secrets once, right after the first start.** Without `db.key`
 the database cannot be opened, not even by you:

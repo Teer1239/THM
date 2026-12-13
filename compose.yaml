@@ -1,6 +1,7 @@
 # Runs the storage monitor on the Pi.
 #
-#   docker compose up -d --build                      start (first start sets everything up)
+#   docker compose pull && docker compose up -d       start or update (ready image from GitHub)
+#   docker compose up -d --build                      or: compile on the Pi itself (slow)
 #   docker compose logs -f                            watch the logs
 #   docker compose exec app storage-monitor device add opslag-1
 #
@@ -9,8 +10,9 @@
 
 services:
   app:
+    # Ready-made image, built on GitHub for each change (see .github/workflows).
+    image: ghcr.io/teer1239/thm:latest
     build: .
-    image: thm:latest
     container_name: thm
     restart: unless-stopped
     ports:

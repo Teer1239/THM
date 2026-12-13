@@ -68,7 +68,8 @@ Then `chmod 600 .env`.
 ## 5. Start
 
 ```
-docker compose up -d --build          # first build takes 15-30 min on a Pi 4
+docker compose pull                   # ready image from GitHub, ~1 min
+docker compose up -d
 docker compose ps                     # "healthy" after ~10 s
 docker compose exec -it app storage-monitor create-admin
 docker compose exec app storage-monitor device add opslag-1   # copy the key for the sensor
@@ -105,10 +106,16 @@ the sensor uses its own key.
 Admins also get messages about the Pi itself: SD card almost full, Pi too
 hot, backup failed or missing stick, stick almost full.
 
+## Building on the Pi instead
+
+The image is built on GitHub for every change, so the Pi only downloads it.
+To compile on the Pi itself (15 to 30 minutes, needs about 8 GB free), use
+`docker compose up -d --build` instead of `pull`.
+
 ## Updating
 
 ```
-cd THM && git pull && docker compose up -d --build
+cd THM && git pull && docker compose pull && docker compose up -d
 ```
 
 The database, keys and settings are kept.
