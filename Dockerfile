@@ -20,6 +20,9 @@ RUN mkdir -p src/bin \
 
 COPY src ./src
 COPY migrations ./migrations
+# Compiled into the program: page templates (askama) and the stylesheet
+COPY templates ./templates
+COPY static ./static
 # touch: make sure cargo sees the real sources as newer than the placeholders
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked --bin storage-monitor
 
