@@ -103,3 +103,6 @@ details summary.plain { color: var(--accent); }
 main a { color: var(--accent); }
 .actions label { margin: 0; }
 button.spaced { margin-top: 12px; }
+.steps { padding-left: 1.2em; }
+.steps li { margin: 10px 0; }
+.interval select { width: auto; }

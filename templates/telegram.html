@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Telegram{% endblock %}
+{% block content %}
+<h1>Meldingen via Telegram</h1>
+{% if let Some(error) = error %}<p class="msg error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(ok) = ok %}<p class="msg ok" role="status">{{ ok }}</p>{% endif %}
+
+{% if let Some(bot) = bot %}
+  {% if let Some(code) = code %}
+  <div class="card">
+    <h2>Je koppelcode</h2>
+    <p class="secret">{{ code }}</p>
+    <ol class="steps">
+      <li><a class="button" href="https://t.me/{{ bot }}?start={{ code_plain }}" rel="noopener">Open de bot in Telegram</a> en tik op <strong>Start</strong>.</li>
+      <li>Lukt dat niet? Zoek in Telegram naar <strong>@{{ bot }}</strong> en stuur deze code als bericht.</li>
+    </ol>
+    <p class="hint">De code werkt 15 minuten en maar één keer.</p>
+  </div>
+  {% else if linked %}
+  <div class="card">
+    <p class="status goed"><span class="dot" aria-hidden="true"></span>Je Telegram is gekoppeld</p>
+    <p>Je krijgt een bericht als het te koud, te warm of te vochtig wordt, als er kans op schimmel is en als de sensor geen verbinding heeft. Elke maandag om 9:00 krijg je een weekoverzicht.</p>
+    {% if let Some(m) = muted_until %}<p class="msg error">Meldingen staan uit tot {{ m }} (via /stil).</p>{% endif %}
+    <p class="hint">Stuur de bot <strong>/status</strong> voor de laatste metingen, of <strong>/stil 2u</strong> voor 2 uur rust.</p>
+  </div>
+
+  <h2>Stille uren</h2>
+  <div class="card">
+    <p>Tijdens de stille uren wachten gewone berichten tot de ochtend. Bij vorst, hitte of veel vocht krijg je altijd meteen een bericht.</p>
+    <form method="post" action="/telegram/stille-uren" class="interval">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="start">Van</label>
+      <select id="start" name="start">{% for h in hours %}<option value="{{ h }}" {% if *h == quiet_start %}selected{% endif %}>{{ "{:02}"|format(h) }}:00</option>{% endfor %}</select>
+      <label for="end">tot</label>
+      <select id="end" name="end">{% for h in hours %}<option value="{{ h }}" {% if *h == quiet_end %}selected{% endif %}>{{ "{:02}"|format(h) }}:00</option>{% endfor %}</select>
+      <button class="quiet" type="submit">Opslaan</button>
+    </form>
+    <p class="hint">Kies twee keer hetzelfde uur voor geen stille uren.</p>
+  </div>
+
+  <details>
+    <summary>Ontkoppelen</summary>
+    <form method="post" action="/telegram/ontkoppelen">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="danger" type="submit">Ja, stop met meldingen via Telegram</button>
+    </form>
+  </details>
+  {% else %}
+  <div class="card">
+    <p>Koppel je Telegram om een bericht te krijgen als er iets mis is in de opslagruimte, en elke maandag een weekoverzicht.</p>
+    <form method="post" action="/telegram/code">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit">Koppelcode maken</button>
+    </form>
+  </div>
+  {% endif %}
+{% else %}
+<div class="card">
+  <p>Telegram is nog niet ingesteld. Vraag de beheerder om de bot aan te zetten.</p>
+</div>
+{% endif %}
+{% endblock %}

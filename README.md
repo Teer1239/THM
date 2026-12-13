@@ -55,6 +55,19 @@ and longitude, and restart with `docker compose up -d`. `.env` is not
 committed, so the location stays private. The Pi needs outgoing internet
 access to `api.open-meteo.com`.
 
+## Telegram
+
+1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps.
+   You get a token like `123456:ABC-...`.
+2. Put it in `.env` next to `compose.yaml` as `THM_TELEGRAM_TOKEN=...` and
+   restart with `docker compose up -d`. Never commit the token.
+3. Each user opens "Telegram" on the website, taps "Koppelcode maken" and then
+   "Open de bot in Telegram". That links their account.
+
+Commands in the chat: `/status`, `/stil 2u` (or `/stil uit`), `/weekoverzicht`,
+`/hulp`. Quiet hours (default 22:00-07:00) are set per user on the website;
+urgent alerts (frost, heat, too humid) always go out at once.
+
 ## Run it locally (for development)
 
 You need Rust (install from https://rustup.rs).
@@ -111,6 +124,9 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
 | `src/web/devices_page.rs` | The admin page "Apparaten" |
 | `src/web/dashboard.rs` | "Overzicht", "Geschiedenis" and the CSV download |
+| `src/telegram.rs` | Telegram bot: commands, linking, sending |
+| `src/alerts.rs` | Alert rules, weekly summary, Pi health, /status text |
+| `src/notify.rs` | Linking codes, quiet hours, /stil, held-back messages |
 | `src/weather.rs` | Fetches outside weather every hour (Open-Meteo) |
 | `src/readings.rs` | Reading measurements back for the pages (hourly averages for long periods) |
 | `static/history.js` | Draws the history charts in the browser |

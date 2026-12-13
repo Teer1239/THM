@@ -2206,6 +2206,7 @@ dependencies = [
  "hex",
  "hmac",
  "http-body-util",
+ "libc",
  "libsqlite3-sys",
  "rand 0.9.5",
  "reqwest",

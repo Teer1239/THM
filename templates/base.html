@@ -20,6 +20,7 @@
       <a href="/apparaten" {% if nav.current == "apparaten" %}aria-current="page"{% endif %}>Apparaten</a>
       <a href="/logboek" {% if nav.current == "logboek" %}aria-current="page"{% endif %}>Logboek</a>
       {% endif %}
+      <a href="/telegram" {% if nav.current == "telegram" %}aria-current="page"{% endif %}>Telegram</a>
       <a href="/wachtwoord" {% if nav.current == "wachtwoord" %}aria-current="page"{% endif %}>Wachtwoord</a>
       <form method="post" action="/uitloggen">
         <input type="hidden" name="csrf" value="{{ nav.csrf }}">

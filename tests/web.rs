@@ -735,3 +735,75 @@ async fn dashboard_needs_login() {
         assert_eq!(r.location, "/inloggen");
     }
 }
+
+#[tokio::test]
+async fn telegram_page_links_and_sets_quiet_hours() {
+    let (app, pool) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let page = send(&app, "GET", "/telegram", &admin, &[]).await;
+    assert!(page.body.contains("nog niet ingesteld"));
+
+    storage_monitor::notify::set_state(&pool, "bot_username", "opslag_bot")
+        .await
+        .unwrap();
+    let page = send(&app, "GET", "/telegram", &admin, &[]).await;
+    let r = send(
+        &app,
+        "POST",
+        "/telegram/code",
+        &admin,
+        &[("csrf", &page.csrf())],
+    )
+    .await;
+    assert!(r.body.contains("https://t.me/opslag_bot?start="));
+
+    // Link through the bot logic, then the page shows the settings.
+    let start = r.body.find("?start=").unwrap() + 7;
+    let code = &r.body[start..start + 8];
+    let limiter =
+        storage_monitor::rate_limit::RateLimiter::new(5, std::time::Duration::from_secs(900));
+    let now = storage_monitor::devices::now();
+    let reply = storage_monitor::telegram::handle(&pool, 77, code, now, &limiter)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(reply.starts_with("Gekoppeld"));
+    let page = send(&app, "GET", "/telegram", &admin, &[]).await;
+    assert!(page.body.contains("Je Telegram is gekoppeld"));
+
+    let r = send(
+        &app,
+        "POST",
+        "/telegram/stille-uren",
+        &admin,
+        &[("csrf", &page.csrf()), ("start", "23"), ("end", "6")],
+    )
+    .await;
+    assert_eq!(r.location, "/telegram?ok=uren");
+    let id = auth::find_user(&pool, "beheerder")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let link = storage_monitor::notify::link_for_user(&pool, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((link.quiet_start, link.quiet_end), (23, 6));
+
+    let r = send(
+        &app,
+        "POST",
+        "/telegram/ontkoppelen",
+        &admin,
+        &[("csrf", &page.csrf())],
+    )
+    .await;
+    assert_eq!(r.location, "/telegram?ok=los");
+    assert!(
+        storage_monitor::notify::link_for_user(&pool, id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

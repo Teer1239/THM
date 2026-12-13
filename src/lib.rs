@@ -4,14 +4,17 @@
 //! The code is split into modules (files). `lib.rs` lists them so that both
 //! the main program (`main.rs`) and the tests (`tests/`) can use them.
 
+pub mod alerts;
 pub mod api;
 pub mod auth;
 pub mod climate;
 pub mod db;
 pub mod devices;
+pub mod notify;
 pub mod rate_limit;
 pub mod readings;
 pub mod secrets;
+pub mod telegram;
 pub mod weather;
 pub mod web;
 

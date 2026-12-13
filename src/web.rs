@@ -21,8 +21,9 @@ use serde::Deserialize;
 use std::net::SocketAddr;
 use std::sync::OnceLock;
 
-mod dashboard;
+pub mod dashboard;
 mod devices_page;
+mod telegram_page;
 
 /// Name of the login cookie. The `__Host-` prefix makes browsers refuse the
 /// cookie unless it is Secure, for this exact host, and for path `/`.
@@ -44,6 +45,10 @@ pub fn router(state: AppState) -> Router {
         .route("/gebruikers/{id}/inschakelen", post(enable_user))
         .route("/gebruikers/{id}/verwijderen", post(delete_user))
         .route("/logboek", get(audit_page))
+        .route("/telegram", get(telegram_page::page))
+        .route("/telegram/code", post(telegram_page::new_code))
+        .route("/telegram/stille-uren", post(telegram_page::quiet_hours))
+        .route("/telegram/ontkoppelen", post(telegram_page::unlink))
         .route("/apparaten", get(devices_page::devices_page))
         .route("/apparaten/{id}/interval", post(devices_page::set_interval))
         .route("/static/app.css", get(stylesheet))
