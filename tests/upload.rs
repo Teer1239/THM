@@ -194,3 +194,59 @@ async fn interval_must_be_sensible() {
     );
     assert!(devices::set_interval(&pool, d.id, 60).await.is_ok());
 }
+
+#[tokio::test]
+async fn answer_has_measure_interval_and_server_time() {
+    let (app, pool, key) = setup().await;
+    let d = devices::find_by_name(&pool, "test-sensor")
+        .await
+        .unwrap()
+        .unwrap();
+    devices::set_measure(&pool, d.id, 600).await.unwrap();
+    let body = json!({ "seq": 1, "readings": [{ "temp_c": 6.0, "rh": 70.0 }] });
+    let (status, resp) = post(&app, Some(&key), body).await;
+    assert_eq!(status, 200, "{resp}");
+    assert_eq!(resp["settings"]["measure_s"], 600);
+    assert_eq!(resp["settings"]["interval_s"], 900);
+    let server_time = resp["server_time"].as_str().unwrap();
+    let t = chrono::DateTime::parse_from_rfc3339(server_time).unwrap();
+    assert!((chrono::Utc::now().timestamp() - t.timestamp()).abs() < 5);
+    assert!(server_time.ends_with('Z'), "{server_time}");
+
+    assert!(devices::set_measure(&pool, d.id, 59).await.is_err());
+    assert!(
+        devices::set_measure(&pool, d.id, 24 * 3600 + 1)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn firmware_version_is_kept() {
+    let (app, pool, key) = setup().await;
+    let body = |seq: i64, fw: Value| json!({ "seq": seq, "readings": [{ "temp_c": 6.0, "rh": 70.0 }], "fw": fw });
+    assert_eq!(post(&app, Some(&key), body(1, json!("1.0.0"))).await.0, 200);
+    // Leaving it out keeps the last known version.
+    let no_fw = json!({ "seq": 2, "readings": [{ "temp_c": 6.0, "rh": 70.0 }] });
+    assert_eq!(post(&app, Some(&key), no_fw).await.0, 200);
+    let d = devices::find_by_name(&pool, "test-sensor")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(d.fw.as_deref(), Some("1.0.0"));
+
+    for bad in [
+        json!(""),
+        json!("1.0 beta"),
+        json!("x".repeat(33)),
+        json!("<b>"),
+    ] {
+        let (status, _) = post(&app, Some(&key), body(3, bad.clone())).await;
+        // "<b>" is printable ASCII and allowed; the page escapes it.
+        if bad == json!("<b>") {
+            assert_eq!(status, 200);
+        } else {
+            assert_eq!(status, 400, "{bad}");
+        }
+    }
+}

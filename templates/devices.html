@@ -18,8 +18,19 @@
     <div><dt>Laatste contact</dt><dd>{{ d.last_seen }}</dd></div>
     <div><dt>Batterij</dt><dd>{{ d.battery }}</dd></div>
     <div><dt>Signaal</dt><dd>{{ d.signal }}</dd></div>
-    <div><dt>Meetinterval</dt><dd>elke {{ d.interval_min }} min</dd></div>
+    <div><dt>Meten</dt><dd>elke {{ d.measure_min }} min</dd></div>
+    <div><dt>Uploaden</dt><dd>elke {{ d.interval_min }} min</dd></div>
+    <div><dt>Firmware</dt><dd>{{ d.fw }}</dd></div>
   </dl>
+
+  <form class="interval" method="post" action="/apparaten/{{ d.id }}/meten">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="measure-{{ d.id }}">Meten elke</label>
+    <input id="measure-{{ d.id }}" name="minutes" type="number" inputmode="numeric"
+           min="{{ min_minutes }}" max="{{ max_minutes }}" value="{{ d.measure_min }}">
+    <span>minuten</span>
+    <button class="quiet" type="submit">Opslaan</button>
+  </form>
 
   <form class="interval" method="post" action="/apparaten/{{ d.id }}/interval">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -29,7 +40,7 @@
     <span>minuten</span>
     <button class="quiet" type="submit">Opslaan</button>
   </form>
-  <p class="hint">Het apparaat neemt een nieuw interval over bij zijn volgende upload. Een korter interval kost meer batterij.</p>
+  <p class="hint">Het apparaat neemt een nieuw interval over bij zijn volgende upload. Vaker uploaden kost veel meer batterij dan vaker meten. Bij minder vaak uploaden wacht de melding "geen verbinding" tot er twee uploads zijn gemist.</p>
 
   {% if !d.history.is_empty() %}
   <details>

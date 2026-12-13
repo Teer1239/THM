@@ -57,6 +57,7 @@ pub fn router(state: AppState) -> Router {
         .route("/grenswaarden/standaard", post(limits_page::reset))
         .route("/apparaten", get(devices_page::devices_page))
         .route("/apparaten/{id}/interval", post(devices_page::set_interval))
+        .route("/apparaten/{id}/meten", post(devices_page::set_measure))
         .route("/static/app.css", get(stylesheet))
         .route("/static/history.js", get(history_script))
         .route("/static/echarts.min.js", get(echarts_script))

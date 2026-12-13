@@ -407,3 +407,62 @@ async fn alerts_use_the_saved_limits() {
     let status = alerts::status_text(&pool, start + 2 * 3600).await.unwrap();
     assert!(status.contains("Te koud"), "{status}");
 }
+
+#[tokio::test]
+async fn no_connection_waits_for_two_missed_uploads() {
+    let (pool, user, device) = setup().await;
+    devices::set_interval(&pool, device, 3 * 3600)
+        .await
+        .unwrap();
+    let t = local(14, 12, 0);
+    link(&pool, user, t).await;
+    readings(&pool, device, t - 3 * 3600, t, 10.0, 60.0).await;
+    // Two hours of silence is normal for a device that uploads every 3 hours.
+    let notes = alerts::check_devices(&pool, t + 2 * 3600).await.unwrap();
+    assert!(notes.is_empty(), "{:?}", texts(&notes));
+    // Two missed uploads (6 hours) plus 5 minutes: now it counts.
+    let notes = alerts::check_devices(&pool, t + 6 * 3600 + 400)
+        .await
+        .unwrap();
+    assert!(
+        texts(&notes).iter().any(|x| x.contains("Geen verbinding")),
+        "{:?}",
+        texts(&notes)
+    );
+}
+
+#[tokio::test]
+async fn low_battery_goes_to_admins_without_flapping() {
+    let (pool, user, device) = setup().await;
+    let t = local(14, 12, 0);
+    link(&pool, user, t).await;
+    let battery = |v: f64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE devices SET battery_v = ?, last_seen_at = ? WHERE id = ?")
+                .bind(v)
+                .bind(t)
+                .bind(device)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    readings(&pool, device, t - 3600, t, 10.0, 60.0).await;
+    battery(3.8).await;
+    assert!(alerts::check_devices(&pool, t).await.unwrap().is_empty());
+
+    battery(3.45).await;
+    let notes = alerts::check_devices(&pool, t).await.unwrap();
+    assert_eq!(texts(&notes).len(), 1, "{:?}", texts(&notes));
+    assert!(notes[0].text.contains("bijna leeg"));
+    assert!(notes[0].text.contains("3,45 V"));
+
+    // Between the limits nothing changes.
+    battery(3.6).await;
+    assert!(alerts::check_devices(&pool, t).await.unwrap().is_empty());
+
+    battery(4.1).await;
+    let notes = alerts::check_devices(&pool, t).await.unwrap();
+    assert!(texts(&notes).iter().any(|x| x.contains("weer opgeladen")));
+}

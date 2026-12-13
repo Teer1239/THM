@@ -51,6 +51,14 @@ pub const MOULD_DAYS_RANGE: (i64, i64) = (1, 14);
 pub const NO_DATA_RANGE: (i64, i64) = (30, 1440);
 
 impl Limits {
+    /// Seconds without contact before a device counts as "geen verbinding".
+    /// That is the limit set on the page, but never less than two missed
+    /// uploads plus 5 minutes, so a device that uploads hourly is not
+    /// reported every hour.
+    pub fn no_data_secs(&self, interval_s: i64) -> i64 {
+        (self.no_data_minutes * 60).max(2 * interval_s + 300)
+    }
+
     /// Checks the values. The error is a plain Dutch sentence for the page.
     pub fn validate(&self) -> Result<(), &'static str> {
         let within = |v: f64, (lo, hi): (f64, f64)| v.is_finite() && v >= lo && v <= hi;
