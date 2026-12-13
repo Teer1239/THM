@@ -70,6 +70,7 @@ details summary.plain { color: var(--accent); }
   --letop: light-dark(#a35a00, #ffb547);
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
+  --outside: light-dark(#8a97a8, #7f93ab);
 }
 .title-row { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 20px; }
 .title-row h1 { margin-bottom: 8px; }
@@ -99,3 +100,4 @@ details summary.plain { color: var(--accent); }
 .chart-card .hint { margin: 2px 8px 0; }
 .chart { width: 100%; height: 300px; }
 @media (max-width: 600px) { .chart { height: 260px; } .chip.download { margin-left: 0; } }
+main a { color: var(--accent); }

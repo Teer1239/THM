@@ -36,7 +36,7 @@
   <p class="hint">Laagste {{ s.1.min }} % · hoogste {{ s.1.max }} % · gemiddeld {{ s.1.avg }} %</p>
   <div id="grafiek-rh" class="chart" role="img" aria-label="Grafiek van de luchtvochtigheid"></div>
 </div>
-<p class="hint">Sleep de schuif onder de grafiek of knijp met twee vingers om in te zoomen. Het <strong>dauwpunt</strong> is de temperatuur waarbij vocht neerslaat; komt de temperatuur daar dichtbij, dan worden spullen nat.</p>
+<p class="hint">Sleep de schuif onder de grafiek of knijp met twee vingers om in te zoomen. Het <strong>dauwpunt</strong> is de temperatuur waarbij vocht neerslaat; komt de temperatuur daar dichtbij, dan worden spullen nat.{% if has_outside %} De grijze lijn is het weer buiten in de buurt (bron: <a href="https://open-meteo.com/">Open-Meteo</a>, KNMI-model).{% endif %}</p>
 <div id="grafiek-data" data-url="/geschiedenis/data?apparaat={{ device_id }}&amp;bereik={{ range }}" hidden></div>
 <noscript><p class="msg error">Zet JavaScript aan om de grafiek te zien. De cijfers hierboven en de CSV-download werken ook zonder.</p></noscript>
 <script src="/static/echarts.min.js"></script>

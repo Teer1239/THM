@@ -658,6 +658,41 @@ async fn history_chart_data_and_csv() {
     assert_eq!(json["rh"][2], 74.0);
     assert!(json["dew"][0].as_f64().unwrap() < 8.5);
     assert_eq!(json["limits"]["rh_high"], 80.0);
+    assert_eq!(json["outside"]["t"].as_array().unwrap().len(), 0);
+
+    // With outside weather stored, it is sent along and the source is named.
+    let now = storage_monitor::devices::now();
+    storage_monitor::weather::store(
+        &pool,
+        &[storage_monitor::weather::OutsideReading {
+            at: now - 1800,
+            temp_c: 3.2,
+            rh: 91.0,
+        }],
+    )
+    .await
+    .unwrap();
+    let data = send(
+        &app,
+        "GET",
+        &format!("/geschiedenis/data?apparaat={id}&bereik=24u"),
+        &admin,
+        &[],
+    )
+    .await;
+    let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+    assert_eq!(json["outside"]["rh"][0], 91.0);
+    let page = send(
+        &app,
+        "GET",
+        &format!("/geschiedenis?apparaat={id}&bereik=24u"),
+        &admin,
+        &[],
+    )
+    .await;
+    assert!(page.body.contains("Open-Meteo"));
+    let home = send(&app, "GET", "/", &admin, &[]).await;
+    assert!(home.body.contains("Buiten: 3,2 °C en 91 %"));
 
     let csv = send(
         &app,

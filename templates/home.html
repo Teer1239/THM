@@ -39,7 +39,7 @@
     <p class="hint">{{ c.mould_advice }}</p>
   </div>
 </div>
-<p class="hint">Laatste meting: {{ c.measured }} ({{ c.measured_ago }})</p>
+<p class="hint">Laatste meting: {{ c.measured }} ({{ c.measured_ago }}){% if let Some(o) = outside %} · Buiten: {{ o }}{% endif %}</p>
 {% endif %}
 
 <p><a class="button" href="/geschiedenis?apparaat={{ device_id }}">Bekijk de geschiedenis</a></p>

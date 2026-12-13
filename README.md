@@ -46,6 +46,15 @@ The app only listens on `127.0.0.1:8080` on the Pi. Tailscale Funnel is the
 only way in from outside. The container runs as an unprivileged user, with a
 read-only file system and no extra kernel capabilities.
 
+## Outside weather
+
+The history charts can show the outside temperature and humidity near the
+unit (from [Open-Meteo](https://open-meteo.com), KNMI model, free, no key).
+Copy `.env.example` to `.env` next to `compose.yaml`, fill in the latitude
+and longitude, and restart with `docker compose up -d`. `.env` is not
+committed, so the location stays private. The Pi needs outgoing internet
+access to `api.open-meteo.com`.
+
 ## Run it locally (for development)
 
 You need Rust (install from https://rustup.rs).
@@ -102,6 +111,7 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
 | `src/web/devices_page.rs` | The admin page "Apparaten" |
 | `src/web/dashboard.rs` | "Overzicht", "Geschiedenis" and the CSV download |
+| `src/weather.rs` | Fetches outside weather every hour (Open-Meteo) |
 | `src/readings.rs` | Reading measurements back for the pages (hourly averages for long periods) |
 | `static/history.js` | Draws the history charts in the browser |
 | `static/vendor/echarts/` | Apache ECharts chart library (Apache 2.0), served from the Pi itself |

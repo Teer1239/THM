@@ -43,6 +43,7 @@
     return {
       ink: probe("--ink"), soft: probe("--soft"), line: probe("--line"),
       card: probe("--card"), s1: probe("--series-1"), s2: probe("--series-2"),
+      outside: probe("--outside"),
       bad: probe("--bad"), letop: probe("--letop"),
     };
   }
@@ -102,9 +103,14 @@
     var pairs = function (values) {
       return data.t.map(function (t, i) { return [t, values[i]]; });
     };
+    var out = data.outside || { t: [], temp: [], rh: [] };
+    var hasOutside = out.t.length > 0;
+    var outPairs = function (values) {
+      return out.t.map(function (t, i) { return [t, values[i]]; });
+    };
     var lineSeries = function (name, values, colour, extra) {
       var s = {
-        name: name, type: "line", data: pairs(values), showSymbol: false,
+        name: name, type: "line", data: values, showSymbol: false,
         connectNulls: false, lineStyle: { width: 2, color: colour },
         itemStyle: { color: colour }, emphasis: { disabled: true },
         // Name at the end of the line, so colour is never the only clue.
@@ -119,7 +125,7 @@
     tOpt.grid.right = narrow ? 16 : 96;
     tOpt.legend = { top: 0, left: 8, textStyle: { color: c.ink }, itemWidth: 18 };
     tOpt.series = [
-      lineSeries("Temperatuur", data.temp, c.s1, {
+      lineSeries(hasOutside ? "Binnen" : "Temperatuur", pairs(data.temp), c.s1, {
         markLine: {
           symbol: "none", silent: true,
           data: [
@@ -128,21 +134,31 @@
           ],
         },
       }),
-      lineSeries("Dauwpunt", data.dew, c.s2, { lineStyle: { width: 2, color: c.s2, type: [6, 4] } }),
+      lineSeries("Dauwpunt", pairs(data.dew), c.s2, { lineStyle: { width: 2, color: c.s2, type: [6, 4] } }),
     ];
+    // Outside weather: a thin grey line behind the inside values.
+    if (hasOutside) {
+      tOpt.series.unshift(lineSeries("Buiten", outPairs(out.temp), c.outside,
+        { lineStyle: { width: 1.5, color: c.outside }, z: 1 }));
+    }
 
     var hOpt = base(c, "%", true);
     hOpt.xAxis.min = data.from; hOpt.xAxis.max = data.to;
     hOpt.grid.right = narrow ? 16 : 96;
     hOpt.series = [
-      lineSeries("Luchtvochtigheid", data.rh, c.s1, {
-        endLabel: { show: false },
+      lineSeries("Binnen", pairs(data.rh), c.s1, {
+        endLabel: { show: !narrow && hasOutside, formatter: "Binnen", color: c.ink, fontSize: 12 },
         markLine: {
           symbol: "none", silent: true,
           data: [limitLine(data.limits.rh_high, "Te vochtig " + nl(data.limits.rh_high, 0) + " %", c.bad)],
         },
       }),
     ];
+    if (hasOutside) {
+      hOpt.series.unshift(lineSeries("Buiten", outPairs(out.rh), c.outside,
+        { lineStyle: { width: 1.5, color: c.outside }, z: 1 }));
+      hOpt.legend = { top: 0, left: 8, textStyle: { color: c.ink }, itemWidth: 18 };
+    }
 
     var tChart = echarts.init(tempEl, null, { locale: "NL", renderer: "canvas" });
     var hChart = echarts.init(rhEl, null, { locale: "NL", renderer: "canvas" });

@@ -12,6 +12,7 @@ pub mod devices;
 pub mod rate_limit;
 pub mod readings;
 pub mod secrets;
+pub mod weather;
 pub mod web;
 
 use axum::Router;

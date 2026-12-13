@@ -10,6 +10,7 @@ use crate::{
     climate::{self, MouldRisk, defaults},
     devices::{self, Device},
     readings::{self, Reading},
+    weather,
 };
 use askama::Template;
 use axum::{
@@ -133,6 +134,8 @@ struct HomePage {
     light: &'static str,
     status_text: &'static str,
     current: Option<Current>,
+    /// "4,2 °C en 91 %" outside, if the weather feature is on.
+    outside: Option<String>,
     is_admin: bool,
 }
 
@@ -157,6 +160,7 @@ pub async fn home(
             light: "",
             status_text: "",
             current: None,
+            outside: None,
             is_admin,
         });
     };
@@ -182,8 +186,17 @@ pub async fn home(
             mould_advice: risk.advice(),
         }
     });
+    // Only show outside weather that is less than 3 hours old.
+    let outside = match weather::latest(&state.db).await {
+        Ok(Some(o)) if now - o.at < 3 * 3600 => {
+            Some(format!("{} °C en {:.0} %", nl1(o.temp_c), o.rh))
+        }
+        Ok(_) => None,
+        Err(err) => return server_error(err),
+    };
     render(&HomePage {
         nav,
+        outside,
         device_id: device.id,
         device_name: device.name,
         choices,
@@ -262,6 +275,8 @@ struct HistoryPage {
     ranges: Vec<(&'static str, &'static str)>,
     /// Temperature and humidity summary; `None` when there are no readings.
     stats: Option<(Stat, Stat)>,
+    /// Whether outside weather exists for this period (for the source note).
+    has_outside: bool,
 }
 
 pub async fn history(
@@ -286,6 +301,7 @@ pub async fn history(
             range: range.code(),
             ranges,
             stats: None,
+            has_outside: false,
         });
     };
     let now = devices::now();
@@ -307,6 +323,10 @@ pub async fn history(
             },
         )
     });
+    let has_outside = match weather::between(&state.db, now - range.secs(), now).await {
+        Ok(o) => !o.is_empty(),
+        Err(err) => return server_error(err),
+    };
     render(&HistoryPage {
         nav,
         device_id: device.id,
@@ -316,6 +336,7 @@ pub async fn history(
         range: range.code(),
         ranges,
         stats,
+        has_outside,
     })
 }
 
@@ -337,6 +358,10 @@ pub async fn history_data(
         Ok(r) => r,
         Err(err) => return server_error(err),
     };
+    let outside = match weather::between(&state.db, now - range.secs(), now).await {
+        Ok(o) => o,
+        Err(err) => return server_error(err),
+    };
     // Round to one decimal: the sensor is not more precise, and it keeps the
     // download small on a phone.
     let round = |v: f64| (v * 10.0).round() / 10.0;
@@ -345,6 +370,11 @@ pub async fn history_data(
         "temp": rows.iter().map(|r| round(r.temp_c)).collect::<Vec<_>>(),
         "rh": rows.iter().map(|r| round(r.rh)).collect::<Vec<_>>(),
         "dew": rows.iter().map(|r| climate::dew_point(r.temp_c, r.rh).map(round)).collect::<Vec<_>>(),
+        "outside": {
+            "t": outside.iter().map(|o| o.at * 1000).collect::<Vec<_>>(),
+            "temp": outside.iter().map(|o| round(o.temp_c)).collect::<Vec<_>>(),
+            "rh": outside.iter().map(|o| round(o.rh)).collect::<Vec<_>>(),
+        },
         "from": (now - range.secs()) * 1000,
         "to": now * 1000,
         "limits": {
