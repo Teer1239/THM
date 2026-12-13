@@ -221,7 +221,7 @@ pub async fn handle(
 
 /// Everything the bot does, forever: answer messages, and once a minute run
 /// the checks and send what is due.
-pub async fn run(db: SqlitePool, bot: Bot, data_dir: PathBuf) {
+pub async fn run(db: SqlitePool, bot: Bot, data_dir: PathBuf, backup_dir: Option<PathBuf>) {
     // Remember the bot's name for the link on the website.
     match bot.username().await {
         Ok(name) => {
@@ -247,7 +247,9 @@ pub async fn run(db: SqlitePool, bot: Bot, data_dir: PathBuf) {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
             tick.tick().await;
-            if let Err(err) = check_once(&checker_db, &checker_bot, &data_dir).await {
+            if let Err(err) =
+                check_once(&checker_db, &checker_bot, &data_dir, backup_dir.as_deref()).await
+            {
                 tracing::warn!("alerts: {err:#}");
             }
         }
@@ -298,10 +300,11 @@ pub async fn check_once(
     db: &SqlitePool,
     bot: &Bot,
     data_dir: &std::path::Path,
+    backup_dir: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
     let now = crate::devices::now();
     let mut notes = alerts::check_devices(db, now).await?;
-    notes.extend(alerts::check_pi(db, data_dir, now).await?);
+    notes.extend(alerts::check_pi(db, data_dir, backup_dir, now).await?);
     notes.extend(alerts::weekly_summary(db, now).await?);
     let mut out = notify::route(db, notes, now).await?;
     out.extend(notify::due_from_outbox(db, now).await?);

@@ -2,10 +2,11 @@
 
 Monitors temperature and humidity in a remote storage unit. A cellular
 (NB-IoT / LTE-M) sensor uploads readings to a Rust server on a Raspberry Pi 4,
-which will show them on a Dutch website and send alerts via Telegram.
+which shows them on a Dutch website and sends alerts via Telegram.
 
-Status: **milestone 2 of 5** (upload API, devices, fake sensor, login and user
-management). The dashboard, Telegram and deployment follow. See the project spec for the plan.
+Status: **all 6 milestones built** (upload API, login and users, device health,
+dashboard with outside weather, Telegram alerts, backups and deployment).
+The sensor firmware comes next. Full Pi setup: [docs/deploy.md](docs/deploy.md).
 
 ## Run it on the Pi (Docker)
 
@@ -45,6 +46,13 @@ example in a password manager), then delete the local copy.
 The app only listens on `127.0.0.1:8080` on the Pi. Tailscale Funnel is the
 only way in from outside. The container runs as an unprivileged user, with a
 read-only file system and no extra kernel capabilities.
+
+## Backups
+
+Every night at 03:00 the app writes an encrypted copy of the database to a
+USB stick on the Pi and keeps the last 14. If a backup fails or the stick is
+missing, admins get a Telegram message. Setting up the stick and restoring a
+backup: see [docs/deploy.md](docs/deploy.md).
 
 ## Outside weather
 
@@ -105,6 +113,7 @@ The database and its keys go in a `data/` folder in the current folder
 | `storage-monitor device rotate <name>` | New key; the old one stops working |
 | `storage-monitor device revoke <name>` | Block a sensor |
 | `storage-monitor device set-interval <name> <minutes>` | Upload interval sent to the sensor (also on the Apparaten page) |
+| `storage-monitor backup` | Back up to the USB stick now (normally every night at 03:00) |
 | `storage-monitor healthcheck` | Exit 0 if the server answers (used by Docker) |
 
 In Docker, put `docker compose exec app` in front of each command.
@@ -128,6 +137,7 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/alerts.rs` | Alert rules, weekly summary, Pi health, /status text |
 | `src/notify.rs` | Linking codes, quiet hours, /stil, held-back messages |
 | `src/weather.rs` | Fetches outside weather every hour (Open-Meteo) |
+| `src/maintenance.rs` | Nightly jobs: USB backup, clean-up, keeping old readings as hourly averages |
 | `src/readings.rs` | Reading measurements back for the pages (hourly averages for long periods) |
 | `static/history.js` | Draws the history charts in the browser |
 | `static/vendor/echarts/` | Apache ECharts chart library (Apache 2.0), served from the Pi itself |
@@ -135,6 +145,7 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/bin/fake-sensor.rs` | Pretend sensor for testing |
 | `migrations/` | Database tables (SQL) |
 | `tests/` | Tests; run with `cargo test` |
+| `docs/deploy.md` | Setting up the Pi, USB backups, restoring |
 | `docs/api.md` | The upload API contract for the microcontroller |
 | `Dockerfile`, `compose.yaml` | Container image and how it runs on the Pi |
 

@@ -10,6 +10,7 @@ pub mod auth;
 pub mod climate;
 pub mod db;
 pub mod devices;
+pub mod maintenance;
 pub mod notify;
 pub mod rate_limit;
 pub mod readings;

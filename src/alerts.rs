@@ -277,12 +277,18 @@ pub fn cpu_temp() -> Option<f64> {
     Some(raw.trim().parse::<f64>().ok()? / 1000.0)
 }
 
-/// Warn admins when the disk is almost full or the Pi runs hot.
-pub async fn check_pi(db: &SqlitePool, data_dir: &Path, now: i64) -> anyhow::Result<Vec<Note>> {
+/// Warn admins when the disk is almost full, the Pi runs hot, or the nightly
+/// backup to the USB stick failed or the stick is (almost) full.
+pub async fn check_pi(
+    db: &SqlitePool,
+    data_dir: &Path,
+    backup_dir: Option<&Path>,
+    now: i64,
+) -> anyhow::Result<Vec<Note>> {
     let admins = notify::admins(db).await?;
     let free = free_fraction(data_dir);
     let temp = cpu_temp();
-    let checks = vec![
+    let mut checks = vec![
         Check {
             kind: "pi_schijf",
             urgent: false,
@@ -304,6 +310,41 @@ pub async fn check_pi(db: &SqlitePool, data_dir: &Path, now: i64) -> anyhow::Res
             end: "✅ De Pi is weer op een normale temperatuur.".into(),
         },
     ];
+    if let Some(dir) = backup_dir {
+        let error = notify::get_state(db, "backup_error")
+            .await?
+            .filter(|e| !e.is_empty());
+        let ok_at: Option<i64> = notify::get_state(db, "backup_ok_at")
+            .await?
+            .and_then(|v| v.parse().ok());
+        // Also warn when the last good backup is more than two nights old.
+        let stale = ok_at.is_some_and(|t| now - t > 49 * 3600);
+        checks.push(Check {
+            kind: "pi_backup",
+            urgent: false,
+            present: Some(error.is_some() || stale),
+            start: format!(
+                "💾 De nachtelijke back-up naar de USB-stick is mislukt: {}",
+                error.unwrap_or_else(|| "al twee nachten geen back-up gemaakt.".into())
+            ),
+            end: "✅ De back-up naar de USB-stick werkt weer.".into(),
+        });
+        let usb_free = dir
+            .join(crate::maintenance::MARKER)
+            .exists()
+            .then(|| free_fraction(dir))
+            .flatten();
+        checks.push(Check {
+            kind: "pi_usb_vol",
+            urgent: false,
+            present: usb_free.map(|f| f < 0.10),
+            start: format!(
+                "💾 De USB-stick voor de back-ups is bijna vol (nog {:.0} % vrij).",
+                usb_free.unwrap_or(0.0) * 100.0
+            ),
+            end: "✅ De USB-stick heeft weer genoeg ruimte.".into(),
+        });
+    }
     apply(db, 0, checks, &admins, now).await
 }
 
