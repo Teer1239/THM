@@ -42,6 +42,8 @@ enum Command {
     /// Manage sensor devices and their API keys.
     #[command(subcommand)]
     Device(DeviceCommand),
+    /// Make a backup to the USB stick now (normally done every night at 03:00).
+    Backup,
     /// Check that the server answers (used by the container's health check).
     Healthcheck {
         #[arg(long, env = "THM_LISTEN", default_value = "127.0.0.1:8080")]
@@ -97,8 +99,32 @@ async fn main() -> anyhow::Result<()> {
     let db_path = cli.data_dir.join("storage-monitor.db");
     let pool = db::connect(&db_path.to_string_lossy(), &secrets.db_key).await?;
 
+    // Folder on the USB stick for the nightly backups (see docs/deploy.md).
+    let backup_dir = std::env::var("THM_BACKUP_DIR")
+        .ok()
+        .filter(|d| !d.trim().is_empty())
+        .map(std::path::PathBuf::from);
+
     match cli.command {
+        Command::Backup => {
+            let dir = backup_dir.context("set THM_BACKUP_DIR to the backup folder first")?;
+            let now = devices::now();
+            let path = storage_monitor::maintenance::backup(&pool, &dir, now).await?;
+            // A manual backup that works also ends a "backup failed" alert.
+            storage_monitor::notify::set_state(&pool, "backup_ok_at", &now.to_string()).await?;
+            storage_monitor::notify::set_state(&pool, "backup_error", "").await?;
+            println!("Backup written to {}", path.display());
+        }
         Command::Serve { listen } => {
+            // Nightly backup and clean-up at 03:00.
+            match &backup_dir {
+                Some(dir) => tracing::info!("nightly backup to {}", dir.display()),
+                None => tracing::warn!("no backups: THM_BACKUP_DIR is not set"),
+            }
+            tokio::spawn(storage_monitor::maintenance::run(
+                pool.clone(),
+                backup_dir.clone(),
+            ));
             // Outside weather, if a location is configured (see src/weather.rs).
             match storage_monitor::weather::location_from_env() {
                 Some(loc) => {
@@ -121,6 +147,7 @@ async fn main() -> anyhow::Result<()> {
                         pool.clone(),
                         bot,
                         cli.data_dir.clone(),
+                        backup_dir.clone(),
                     ));
                 }
                 None => tracing::info!("Telegram off (set THM_TELEGRAM_TOKEN to turn it on)"),

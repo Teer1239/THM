@@ -2,18 +2,41 @@
 
 Monitors temperature and humidity in a remote storage unit. A cellular
 (NB-IoT / LTE-M) sensor uploads readings to a Rust server on a Raspberry Pi 4,
-which will show them on a Dutch website and send alerts via Telegram.
+which shows them on a Dutch website and sends alerts via Telegram.
 
-Status: **milestone 2 of 5** (upload API, devices, fake sensor, login and user
-management). The dashboard, Telegram and deployment follow. See the project spec for the plan.
+Status: **all 6 milestones built** (upload API, login and users, device health,
+dashboard with outside weather, Telegram alerts, backups and deployment).
+The sensor firmware comes next. Full Pi setup: [docs/deploy.md](docs/deploy.md).
+
+## What the website does
+
+Everyone logs in; there is no self sign-up. The admin creates all accounts.
+
+| Page | Who | What |
+| --- | --- | --- |
+| Overzicht | everyone | Current temperature, humidity, dew point and mould risk, with a traffic light |
+| Geschiedenis | everyone | Zoomable charts with the outside weather beside them, CSV download |
+| Telegram | everyone | Link your Telegram, set quiet hours |
+| Apparaten | admin | Sensors, battery and signal, upload interval |
+| Gebruikers, Logboek | admin | Accounts, password resets, audit log |
+
+Roles: **Beheerder** (admin), **Operator** and **Kijker** (viewer). Viewers and
+operators never see technical details like keys, voltages or error codes.
+Operators are meant to change the alert thresholds; that page is not built
+yet, so for now they see the same as viewers and the thresholds are the
+researched defaults in `src/climate.rs`.
 
 ## Run it on the Pi (Docker)
+
+This is the short version. The full step-by-step guide, with the USB stick
+for backups, Telegram and restoring, is [docs/deploy.md](docs/deploy.md).
 
 You need Docker with the compose plugin on the Pi
 (`curl -fsSL https://get.docker.com | sh`), and Tailscale.
 
 ```
 git clone https://github.com/Teer1239/THM.git && cd THM
+cp .env.example .env && nano .env     # location, Telegram token, backup folder
 docker compose up -d --build          # first build takes a while on a Pi
 docker compose ps                     # should say "healthy" after ~10 s
 docker compose exec -it app storage-monitor create-admin    # your own admin account
@@ -45,6 +68,13 @@ example in a password manager), then delete the local copy.
 The app only listens on `127.0.0.1:8080` on the Pi. Tailscale Funnel is the
 only way in from outside. The container runs as an unprivileged user, with a
 read-only file system and no extra kernel capabilities.
+
+## Backups
+
+Every night at 03:00 the app writes an encrypted copy of the database to a
+USB stick on the Pi and keeps the last 14. If a backup fails or the stick is
+missing, admins get a Telegram message. Setting up the stick and restoring a
+backup: see [docs/deploy.md](docs/deploy.md).
 
 ## Outside weather
 
@@ -105,6 +135,7 @@ The database and its keys go in a `data/` folder in the current folder
 | `storage-monitor device rotate <name>` | New key; the old one stops working |
 | `storage-monitor device revoke <name>` | Block a sensor |
 | `storage-monitor device set-interval <name> <minutes>` | Upload interval sent to the sensor (also on the Apparaten page) |
+| `storage-monitor backup` | Back up to the USB stick now (normally every night at 03:00) |
 | `storage-monitor healthcheck` | Exit 0 if the server answers (used by Docker) |
 
 In Docker, put `docker compose exec app` in front of each command.
@@ -121,13 +152,16 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/secrets.rs` | Generating and loading the secret keys |
 | `src/rate_limit.rs` | Simple limits: uploads per device, failed logins |
 | `src/auth.rs` | Users, roles, passwords (Argon2id), sessions, audit log |
+| `src/lib.rs` | Puts the pieces together: routes and security headers |
 | `src/web.rs` | The Dutch web pages and their checks (login, CSRF, admin only) |
 | `src/web/devices_page.rs` | The admin page "Apparaten" |
+| `src/web/telegram_page.rs` | The page "Telegram" (linking, quiet hours) |
 | `src/web/dashboard.rs` | "Overzicht", "Geschiedenis" and the CSV download |
 | `src/telegram.rs` | Telegram bot: commands, linking, sending |
 | `src/alerts.rs` | Alert rules, weekly summary, Pi health, /status text |
 | `src/notify.rs` | Linking codes, quiet hours, /stil, held-back messages |
 | `src/weather.rs` | Fetches outside weather every hour (Open-Meteo) |
+| `src/maintenance.rs` | Nightly jobs: USB backup, clean-up, keeping old readings as hourly averages |
 | `src/readings.rs` | Reading measurements back for the pages (hourly averages for long periods) |
 | `static/history.js` | Draws the history charts in the browser |
 | `static/vendor/echarts/` | Apache ECharts chart library (Apache 2.0), served from the Pi itself |
@@ -135,6 +169,7 @@ In Docker, put `docker compose exec app` in front of each command.
 | `src/bin/fake-sensor.rs` | Pretend sensor for testing |
 | `migrations/` | Database tables (SQL) |
 | `tests/` | Tests; run with `cargo test` |
+| `docs/deploy.md` | Setting up the Pi, USB backups, restoring |
 | `docs/api.md` | The upload API contract for the microcontroller |
 | `Dockerfile`, `compose.yaml` | Container image and how it runs on the Pi |
 

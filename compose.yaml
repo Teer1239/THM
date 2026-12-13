@@ -18,6 +18,9 @@ services:
     volumes:
       # Database + secrets/ (db.key, session.key). Created on first start.
       - thm-data:/data
+      # USB stick for the nightly backups (see docs/deploy.md). After
+      # plugging in the stick while the app runs: docker compose restart
+      - ${THM_BACKUP_PATH:-/mnt/thm-backup}:/backup
     environment:
       RUST_LOG: storage_monitor=info,tower_http=info
       # Location for the outside weather line (decimal degrees). Put the real
@@ -27,6 +30,8 @@ services:
       THM_WEATHER_LON: ${THM_WEATHER_LON:-}
       # Telegram bot token from @BotFather, also only in `.env`.
       THM_TELEGRAM_TOKEN: ${THM_TELEGRAM_TOKEN:-}
+      # Backups go to the USB stick mounted above.
+      THM_BACKUP_DIR: /backup
     # Hardening: the container cannot change its own files, gain privileges,
     # or use any special kernel capabilities.
     read_only: true
