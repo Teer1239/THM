@@ -807,3 +807,120 @@ async fn telegram_page_links_and_sets_quiet_hours() {
             .is_none()
     );
 }
+
+/// Creates a user with `role`, lets them choose a password, returns their cookie.
+async fn ready_user(app: &Router, admin: &str, username: &str, role: &str) -> String {
+    let pw = create_user(app, admin, username, role).await;
+    let cookie = login(app, username, &pw).await.cookie();
+    let page = send(app, "GET", "/wachtwoord", &cookie, &[]).await;
+    let new_pw = "een nieuw wachtwoord 42";
+    send(
+        app,
+        "POST",
+        "/wachtwoord",
+        &cookie,
+        &[
+            ("csrf", &page.csrf()),
+            ("current", &pw),
+            ("new", new_pw),
+            ("repeat", new_pw),
+        ],
+    )
+    .await;
+    login(app, username, new_pw).await.cookie()
+}
+
+#[tokio::test]
+async fn operator_changes_limits_and_they_apply() {
+    let (app, pool) = setup().await;
+    // 25 °C and 70 %: fine with the default limits.
+    device_with_readings(&pool, &[(120, 25.0, 70.0)]).await;
+    let admin = admin_cookie(&app).await;
+    let operator = ready_user(&app, &admin, "operator1", "operator").await;
+    let viewer = ready_user(&app, &admin, "kijker3", "viewer").await;
+
+    // Viewers do not see or reach the page.
+    let home = send(&app, "GET", "/", &viewer, &[]).await;
+    assert!(!home.body.contains("/grenswaarden"));
+    assert!(home.body.contains("Alles in orde"), "{}", home.body);
+    assert_eq!(
+        send(&app, "GET", "/grenswaarden", &viewer, &[])
+            .await
+            .status,
+        403
+    );
+
+    // Operators do, and see the defaults.
+    let home = send(&app, "GET", "/", &operator, &[]).await;
+    assert!(home.body.contains("/grenswaarden"));
+    assert!(!home.body.contains("/gebruikers"), "still no admin pages");
+    let page = send(&app, "GET", "/grenswaarden", &operator, &[]).await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("value=\"80\""));
+    let csrf = page.csrf();
+    let form = |max: &'static str, rh: &'static str| {
+        vec![
+            ("csrf", csrf.clone()),
+            ("temp_min", "2,5".to_string()),
+            ("temp_max", max.to_string()),
+            ("humid_rh", rh.to_string()),
+            ("humid_hours", "4".to_string()),
+            ("mould_days", "2".to_string()),
+            ("no_data", "90".to_string()),
+        ]
+    };
+    let as_refs = |f: &Vec<(&'static str, String)>| {
+        f.iter().map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>()
+    };
+
+    // A bad value is refused, with a clear message, and the typed values stay.
+    let bad = as_refs(&form("24", "99"));
+    let bad: Vec<(&str, &str)> = bad.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let r = send(&app, "POST", "/grenswaarden", &operator, &bad).await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("tussen 60 en 95"), "{}", r.body);
+    assert!(r.body.contains("value=\"2,5\""));
+
+    // Good values are saved and used right away by the overview.
+    let good = as_refs(&form("24", "65"));
+    let good: Vec<(&str, &str)> = good.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let r = send(&app, "POST", "/grenswaarden", &operator, &good).await;
+    assert_eq!(
+        (r.status, r.location.as_str()),
+        (303, "/grenswaarden?ok=opgeslagen")
+    );
+    let saved = storage_monitor::limits::load(&pool).await.unwrap();
+    assert_eq!(saved.temp_min_c, 2.5);
+    assert_eq!(saved.humid_hours, 4);
+    let home = send(&app, "GET", "/", &viewer, &[]).await;
+    assert!(
+        home.body.contains("Te warm"),
+        "25 °C is above the new 24 °C"
+    );
+
+    // Chart limit lines follow too.
+    let data = send(&app, "GET", "/geschiedenis/data", &viewer, &[]).await;
+    assert!(data.body.contains("\"temp_max\":24.0"), "{}", data.body);
+
+    // The change is in the audit log for the admin.
+    let log = send(&app, "GET", "/logboek", &admin, &[]).await;
+    assert!(log.body.contains("Grenswaarden gewijzigd"));
+
+    // Back to the defaults.
+    let page = send(&app, "GET", "/grenswaarden", &operator, &[]).await;
+    let r = send(
+        &app,
+        "POST",
+        "/grenswaarden/standaard",
+        &operator,
+        &[("csrf", &page.csrf())],
+    )
+    .await;
+    assert_eq!(r.status, 303);
+    assert_eq!(
+        storage_monitor::limits::load(&pool).await.unwrap(),
+        storage_monitor::limits::Limits::default()
+    );
+    let home = send(&app, "GET", "/", &viewer, &[]).await;
+    assert!(home.body.contains("Alles in orde"));
+}

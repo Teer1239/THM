@@ -23,6 +23,7 @@ use std::sync::OnceLock;
 
 pub mod dashboard;
 mod devices_page;
+mod limits_page;
 mod telegram_page;
 
 /// Name of the login cookie. The `__Host-` prefix makes browsers refuse the
@@ -49,6 +50,11 @@ pub fn router(state: AppState) -> Router {
         .route("/telegram/code", post(telegram_page::new_code))
         .route("/telegram/stille-uren", post(telegram_page::quiet_hours))
         .route("/telegram/ontkoppelen", post(telegram_page::unlink))
+        .route(
+            "/grenswaarden",
+            get(limits_page::page).post(limits_page::save),
+        )
+        .route("/grenswaarden/standaard", post(limits_page::reset))
         .route("/apparaten", get(devices_page::devices_page))
         .route("/apparaten/{id}/interval", post(devices_page::set_interval))
         .route("/static/app.css", get(stylesheet))
@@ -66,6 +72,8 @@ pub fn router(state: AppState) -> Router {
 pub struct Nav {
     pub name: String,
     pub is_admin: bool,
+    /// Operators and admins may change the alert limits.
+    pub can_set_limits: bool,
     pub csrf: String,
     /// Which menu item to highlight.
     pub current: &'static str,
@@ -207,6 +215,7 @@ impl Auth {
         Some(Nav {
             name: self.user.display_name.clone(),
             is_admin: self.user.is_admin(),
+            can_set_limits: self.user.can_set_limits(),
             csrf: self.session.csrf_token.clone(),
             current,
         })
@@ -260,6 +269,22 @@ impl FromRequestParts<AppState> for Admin {
         let auth = Auth::from_request_parts(parts, state).await?;
         if auth.user.is_admin() {
             Ok(Admin(auth))
+        } else {
+            Err(forbidden())
+        }
+    }
+}
+
+/// Like `Auth`, but only for operators and admins (who may change limits).
+pub struct Operator(pub Auth);
+
+impl FromRequestParts<AppState> for Operator {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let auth = Auth::from_request_parts(parts, state).await?;
+        if auth.user.can_set_limits() {
+            Ok(Operator(auth))
         } else {
             Err(forbidden())
         }

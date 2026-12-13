@@ -78,6 +78,10 @@ impl User {
     pub fn is_admin(&self) -> bool {
         self.role() == Role::Admin
     }
+    /// Operators and admins may change the alert limits; viewers only look.
+    pub fn can_set_limits(&self) -> bool {
+        matches!(self.role(), Role::Admin | Role::Operator)
+    }
 }
 
 const USER_COLUMNS: &str =

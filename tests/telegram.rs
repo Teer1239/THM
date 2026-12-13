@@ -256,7 +256,8 @@ async fn frost_is_urgent_even_at_night_but_mould_waits_for_morning() {
     let notes = alerts::check_devices(&pool, night).await.unwrap();
     let out = notify::route(&pool, notes, night).await.unwrap();
     assert_eq!(out.len(), 1);
-    assert!(out[0].text.contains("Vorst in opslag-1"));
+    assert!(out[0].text.contains("Te koud in opslag-1"));
+    assert!(out[0].text.contains("vorst"), "1 °C warns about frost");
     assert_eq!(out[0].chat_id, CHAT);
 
     // A non-urgent message at night goes to the outbox ...
@@ -378,4 +379,31 @@ async fn disabled_users_get_nothing() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+async fn alerts_use_the_saved_limits() {
+    let (pool, user, device) = setup().await;
+    let start = local(14, 8, 0);
+    link(&pool, user, start).await;
+    // Stricter limits: frost below 5 °C, too humid at 70 % for 2 hours.
+    let strict = storage_monitor::limits::Limits {
+        temp_min_c: 5.0,
+        humid_rh: 70.0,
+        humid_hours: 2,
+        ..Default::default()
+    };
+    storage_monitor::limits::save(&pool, &strict).await.unwrap();
+
+    // 4 °C and 72 % for 2 hours: both alerts with the new limits, none with the defaults.
+    readings(&pool, device, start, start + 2 * 3600, 4.0, 72.0).await;
+    let notes = alerts::check_devices(&pool, start + 2 * 3600)
+        .await
+        .unwrap();
+    let t = texts(&notes);
+    assert!(t.iter().any(|t| t.contains("Te koud in opslag-1")), "{t:?}");
+    assert!(t.iter().any(|t| t.contains("al 2 uur 70 %")), "{t:?}");
+    // /status uses them too.
+    let status = alerts::status_text(&pool, start + 2 * 3600).await.unwrap();
+    assert!(status.contains("Te koud"), "{status}");
 }

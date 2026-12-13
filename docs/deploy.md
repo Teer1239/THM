@@ -120,11 +120,12 @@ Backups are named `thm-YYYY-MM-DD.db` and are encrypted with the same
 
 ```
 docker compose stop
-docker compose run --rm --no-deps --entrypoint sh app -c \
-  'rm -f /data/storage-monitor.db-wal /data/storage-monitor.db-shm &&
-   cp /backup/thm-2026-12-13.db /data/storage-monitor.db'
+docker compose run --rm --no-deps app restore /backup/thm-2026-12-13.db
 docker compose start
 ```
+
+The `restore` command first checks that the file opens with your key, so a
+wrong file is refused before anything is overwritten.
 
 On a **new Pi**, first do steps 1 to 4, run `docker compose up -d` once (this
 creates new keys), stop it, and put your saved keys back before restoring:
@@ -132,8 +133,8 @@ creates new keys), stop it, and put your saved keys back before restoring:
 ```
 docker compose stop
 sudo chown -R 10001:10001 thm-secrets && sudo chmod 600 thm-secrets/*
-docker compose run --rm --no-deps -v "$PWD/thm-secrets:/restore:ro" --entrypoint sh app -c \
-  'cp /restore/db.key /restore/session.key /data/secrets/'
+docker compose run --rm --no-deps -v "$PWD/thm-secrets:/restore:ro" --entrypoint cp app \
+  /restore/db.key /restore/session.key /data/secrets/
 ```
 
 Then run the restore commands above.
