@@ -213,3 +213,40 @@ async fn old_readings_become_hourly_averages() {
     // Running again changes nothing.
     assert_eq!(maintenance::thin_old_readings(&pool, NOW).await.unwrap(), 0);
 }
+
+#[tokio::test]
+async fn restore_puts_the_backup_back() {
+    let dir = temp_dir("restore");
+    let usb = dir.join("usb");
+    std::fs::create_dir_all(&usb).unwrap();
+    std::fs::write(usb.join(maintenance::MARKER), "").unwrap();
+    let live = dir.join("storage-monitor.db");
+    let pool = db::connect(live.to_str().unwrap(), KEY).await.unwrap();
+    devices::add(&pool, "voor-backup").await.unwrap();
+    let file = maintenance::backup(&pool, &usb, NOW).await.unwrap();
+    devices::add(&pool, "na-backup").await.unwrap();
+    pool.close().await;
+
+    // A backup with other keys is refused and nothing changes.
+    let other = dir.join("other.db");
+    let p = db::connect(other.to_str().unwrap(), &"55".repeat(32))
+        .await
+        .unwrap();
+    p.close().await;
+    let err = maintenance::restore(&other, &live, KEY).await.unwrap_err();
+    assert!(format!("{err:#}").contains("andere sleutels"), "{err:#}");
+    let pool = db::connect(live.to_str().unwrap(), KEY).await.unwrap();
+    assert_eq!(devices::list(&pool).await.unwrap().len(), 2);
+    pool.close().await;
+
+    // The real backup brings back the state of that night.
+    maintenance::restore(&file, &live, KEY).await.unwrap();
+    let pool = db::connect(live.to_str().unwrap(), KEY).await.unwrap();
+    let names: Vec<String> = devices::list(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert_eq!(names, vec!["voor-backup".to_string()]);
+}

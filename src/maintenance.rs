@@ -78,6 +78,50 @@ fn prune(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Puts a backup back as the live database. The app must be stopped first.
+///
+/// The backup is opened read-only with the key first, so a wrong file or a
+/// backup made with other keys is refused before anything is overwritten.
+/// The database's write-ahead files (`-wal`, `-shm`) are removed, otherwise
+/// SQLite would replay newer changes on top of the restored copy.
+pub async fn restore(backup: &Path, db_path: &Path, key: &str) -> anyhow::Result<()> {
+    use sqlx::{ConnectOptions, Connection, sqlite::SqliteConnectOptions};
+    let options = SqliteConnectOptions::new()
+        .filename(backup)
+        .pragma("key", format!("\"x'{key}'\""))
+        .read_only(true);
+    let check = async {
+        let mut conn = options.connect().await?;
+        let ok: String = sqlx::query_scalar("PRAGMA quick_check")
+            .fetch_one(&mut conn)
+            .await?;
+        let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM readings")
+            .fetch_one(&mut conn)
+            .await?;
+        conn.close().await?;
+        anyhow::Ok(ok)
+    };
+    match check.await {
+        Ok(ok) if ok == "ok" => {}
+        Ok(problem) => bail!("de back-up is beschadigd: {problem}"),
+        Err(_) => bail!(
+            "{} is geen back-up van deze monitor, of hij hoort bij andere sleutels",
+            backup.display()
+        ),
+    }
+    let partial = db_path.with_extension("db.restore");
+    std::fs::copy(backup, &partial).context("back-up kopiëren mislukt")?;
+    for ext in ["db-wal", "db-shm"] {
+        let side = db_path.with_extension(ext);
+        if side.exists() {
+            std::fs::remove_file(&side)
+                .with_context(|| format!("{} verwijderen mislukt", side.display()))?;
+        }
+    }
+    std::fs::rename(&partial, db_path).context("back-up terugzetten mislukt")?;
+    Ok(())
+}
+
 /// Removes expired sessions and linking codes.
 pub async fn cleanup(db: &SqlitePool, now: i64) -> anyhow::Result<()> {
     sqlx::query("DELETE FROM sessions WHERE last_seen_at < ? OR created_at < ?")

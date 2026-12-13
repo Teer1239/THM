@@ -160,7 +160,13 @@ async fn device_checks(
         urgent: true,
         present: fresh.map(|r| r.temp_c < lim.temp_min_c),
         start: format!(
-            "🥶 Vorst in {name}: het is {t} °C. Spullen die niet tegen vorst kunnen, lopen gevaar."
+            "🥶 Te koud in {name}: het is {t} °C, onder de grens van {} °C.{}",
+            nl1(lim.temp_min_c),
+            if fresh.is_some_and(|r| r.temp_c < 2.0) {
+                " Spullen die niet tegen vorst kunnen, lopen gevaar."
+            } else {
+                ""
+            }
         ),
         end: format!(
             "✅ In {name} is het weer boven de {} °C (nu {t} °C).",

@@ -135,6 +135,7 @@ The database and its keys go in a `data/` folder in the current folder
 | `storage-monitor device revoke <name>` | Block a sensor |
 | `storage-monitor device set-interval <name> <minutes>` | Upload interval sent to the sensor (also on the Apparaten page) |
 | `storage-monitor backup` | Back up to the USB stick now (normally every night at 03:00) |
+| `storage-monitor restore <file>` | Put a backup back (stop the app first, see docs/deploy.md) |
 | `storage-monitor healthcheck` | Exit 0 if the server answers (used by Docker) |
 
 In Docker, put `docker compose exec app` in front of each command.

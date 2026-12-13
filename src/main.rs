@@ -44,6 +44,11 @@ enum Command {
     Device(DeviceCommand),
     /// Make a backup to the USB stick now (normally done every night at 03:00).
     Backup,
+    /// Put a backup back as the database. Stop the app first (see docs/deploy.md).
+    Restore {
+        /// The backup file, e.g. /backup/thm-2026-12-13.db
+        file: PathBuf,
+    },
     /// Check that the server answers (used by the container's health check).
     Healthcheck {
         #[arg(long, env = "THM_LISTEN", default_value = "127.0.0.1:8080")]
@@ -97,6 +102,11 @@ async fn main() -> anyhow::Result<()> {
     secrets::create_private_dir(&cli.data_dir)?;
     let secrets = secrets::load_or_create(&cli.data_dir.join("secrets"))?;
     let db_path = cli.data_dir.join("storage-monitor.db");
+    if let Command::Restore { file } = &cli.command {
+        storage_monitor::maintenance::restore(file, &db_path, &secrets.db_key).await?;
+        println!("Back-up teruggezet. Start de app weer: docker compose start");
+        return Ok(());
+    }
     let pool = db::connect(&db_path.to_string_lossy(), &secrets.db_key).await?;
 
     // Folder on the USB stick for the nightly backups (see docs/deploy.md).
@@ -152,7 +162,7 @@ async fn main() -> anyhow::Result<()> {
                 }
                 None => tracing::info!("Telegram off (set THM_TELEGRAM_TOKEN to turn it on)"),
             }
-            let app = storage_monitor::app(AppState::new(pool, &secrets.session_key))
+            let app = storage_monitor::app(AppState::new(pool.clone(), &secrets.session_key))
                 .layer(tower_http::trace::TraceLayer::new_for_http());
             let listener = tokio::net::TcpListener::bind(&listen)
                 .await
@@ -163,8 +173,17 @@ async fn main() -> anyhow::Result<()> {
                 listener,
                 app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
             )
+            .with_graceful_shutdown(shutdown_signal())
             .await?;
+            // Write everything into the main database file before stopping,
+            // so the file on disk is complete on its own.
+            let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&pool)
+                .await;
+            pool.close().await;
+            tracing::info!("stopped cleanly");
         }
+        Command::Restore { .. } => unreachable!("handled above"),
         Command::Healthcheck { .. } => unreachable!("handled above"),
         Command::CreateAdmin => create_admin(&pool).await?,
         Command::User(UserCommand::List) => {
@@ -336,4 +355,16 @@ fn healthcheck(listen: &str) -> anyhow::Result<()> {
 fn print_key(name: &str, key: &str) {
     println!("API key for '{name}':\n\n    {key}\n");
     println!("Store it on the device now. It is not saved anywhere and cannot be shown again.");
+}
+
+/// Waits for Ctrl+C or for `docker compose stop` (SIGTERM).
+async fn shutdown_signal() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("can listen for SIGTERM");
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = term.recv() => {}
+    }
+    tracing::info!("stopping");
 }

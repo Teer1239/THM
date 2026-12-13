@@ -256,7 +256,8 @@ async fn frost_is_urgent_even_at_night_but_mould_waits_for_morning() {
     let notes = alerts::check_devices(&pool, night).await.unwrap();
     let out = notify::route(&pool, notes, night).await.unwrap();
     assert_eq!(out.len(), 1);
-    assert!(out[0].text.contains("Vorst in opslag-1"));
+    assert!(out[0].text.contains("Te koud in opslag-1"));
+    assert!(out[0].text.contains("vorst"), "1 °C warns about frost");
     assert_eq!(out[0].chat_id, CHAT);
 
     // A non-urgent message at night goes to the outbox ...
@@ -400,7 +401,7 @@ async fn alerts_use_the_saved_limits() {
         .await
         .unwrap();
     let t = texts(&notes);
-    assert!(t.iter().any(|t| t.contains("Vorst in opslag-1")), "{t:?}");
+    assert!(t.iter().any(|t| t.contains("Te koud in opslag-1")), "{t:?}");
     assert!(t.iter().any(|t| t.contains("al 2 uur 70 %")), "{t:?}");
     // /status uses them too.
     let status = alerts::status_text(&pool, start + 2 * 3600).await.unwrap();
