@@ -9,8 +9,9 @@
 //! - and followed by an "alles weer normaal" message when it ends.
 
 use crate::{
-    climate::{MOULD_COLD_C, MOULD_RH_HIGH, MouldRisk, defaults},
+    climate::{MOULD_COLD_C, MOULD_RH_HIGH, MouldRisk},
     devices::{self, Device},
+    limits::{self, Limits},
     notify::{self, Note},
     readings, weather,
     web::{dashboard::ago, dashboard::nl1, local_time},
@@ -126,7 +127,12 @@ struct Check {
 }
 
 /// All checks for one sensor.
-async fn device_checks(db: &SqlitePool, d: &Device, now: i64) -> anyhow::Result<Vec<Check>> {
+async fn device_checks(
+    db: &SqlitePool,
+    d: &Device,
+    lim: &Limits,
+    now: i64,
+) -> anyhow::Result<Vec<Check>> {
     let name = &d.name;
     let latest = readings::latest(db, d.id).await?;
     let fresh = latest
@@ -138,9 +144,7 @@ async fn device_checks(db: &SqlitePool, d: &Device, now: i64) -> anyhow::Result<
     checks.push(Check {
         kind: "verbinding",
         urgent: false,
-        present: d
-            .last_seen_at
-            .map(|t| now - t > defaults::NO_DATA_MINUTES * 60),
+        present: d.last_seen_at.map(|t| now - t > lim.no_data_minutes * 60),
         start: format!(
             "⚠️ Geen verbinding met de sensor in {name} sinds {}.",
             d.last_seen_at.map(local_time).unwrap_or_default()
@@ -154,29 +158,29 @@ async fn device_checks(db: &SqlitePool, d: &Device, now: i64) -> anyhow::Result<
     checks.push(Check {
         kind: "vorst",
         urgent: true,
-        present: fresh.map(|r| r.temp_c < defaults::TEMP_MIN_C),
+        present: fresh.map(|r| r.temp_c < lim.temp_min_c),
         start: format!(
             "🥶 Vorst in {name}: het is {t} °C. Spullen die niet tegen vorst kunnen, lopen gevaar."
         ),
         end: format!(
             "✅ In {name} is het weer boven de {} °C (nu {t} °C).",
-            defaults::TEMP_MIN_C
+            nl1(lim.temp_min_c)
         ),
     });
     checks.push(Check {
         kind: "warm",
         urgent: true,
-        present: fresh.map(|r| r.temp_c > defaults::TEMP_MAX_C),
+        present: fresh.map(|r| r.temp_c > lim.temp_max_c),
         start: format!("🔥 Te warm in {name}: het is {t} °C."),
         end: format!(
             "✅ In {name} is het weer onder de {} °C (nu {t} °C).",
-            defaults::TEMP_MAX_C
+            nl1(lim.temp_max_c)
         ),
     });
 
     // Too humid for 6 hours in a row.
     let humid_since = if fresh.is_some() {
-        streak_start(db, d.id, &format!("rh >= {}", defaults::HUMID_ALERT_RH)).await?
+        streak_start(db, d.id, &format!("rh >= {}", lim.humid_rh)).await?
     } else {
         None
     };
@@ -184,12 +188,12 @@ async fn device_checks(db: &SqlitePool, d: &Device, now: i64) -> anyhow::Result<
         kind: "vochtig",
         urgent: true,
         present: fresh.map(|_| {
-            humid_since.is_some_and(|s| now - s >= defaults::HUMID_ALERT_HOURS * 3600)
+            humid_since.is_some_and(|s| now - s >= lim.humid_hours * 3600)
         }),
         start: format!(
             "💧 Te vochtig in {name}: al {} uur {} % of meer (nu {rh} %). Kijk of er een lek is of de deur openstaat.",
-            defaults::HUMID_ALERT_HOURS,
-            defaults::HUMID_ALERT_RH
+            lim.humid_hours,
+            lim.humid_rh.round()
         ),
         end: format!("✅ De luchtvochtigheid in {name} is weer normaal (nu {rh} %)."),
     });
@@ -209,11 +213,11 @@ async fn device_checks(db: &SqlitePool, d: &Device, now: i64) -> anyhow::Result<
         kind: "schimmel",
         urgent: false,
         present: fresh.map(|_| {
-            mould_since.is_some_and(|s| now - s >= defaults::MOULD_ALERT_HOURS * 3600)
+            mould_since.is_some_and(|s| now - s >= lim.mould_days * 86_400)
         }),
         start: format!(
-            "🍄 Kans op schimmel in {name}: de lucht is al {} dagen erg vochtig (nu {rh} %). Lucht de ruimte of zet er een ontvochtiger neer.",
-            defaults::MOULD_ALERT_HOURS / 24
+            "🍄 Kans op schimmel in {name}: de lucht is al {} erg vochtig (nu {rh} %). Lucht de ruimte of zet er een ontvochtiger neer.",
+            if lim.mould_days == 1 { "een dag".to_string() } else { format!("{} dagen", lim.mould_days) }
         ),
         end: format!("✅ De kans op schimmel in {name} is weer laag of verhoogd, niet meer hoog."),
     });
@@ -244,12 +248,13 @@ async fn apply(
 /// Checks every active sensor. Returns the messages to send.
 pub async fn check_devices(db: &SqlitePool, now: i64) -> anyhow::Result<Vec<Note>> {
     let users = notify::everyone(db).await?;
+    let lim = limits::load(db).await?;
     let mut notes = Vec::new();
     for d in devices::list(db).await? {
         if d.revoked_at.is_some() {
             continue;
         }
-        let checks = device_checks(db, &d, now).await?;
+        let checks = device_checks(db, &d, &lim, now).await?;
         notes.extend(apply(db, d.id, checks, &users, now).await?);
     }
     Ok(notes)
@@ -416,6 +421,7 @@ pub async fn summary_text(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
 /// The answer to "/status".
 pub async fn status_text(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
     let mut parts = Vec::new();
+    let lim = limits::load(db).await?;
     for d in devices::list(db).await? {
         if d.revoked_at.is_some() {
             continue;
@@ -425,7 +431,7 @@ pub async fn status_text(db: &SqlitePool, now: i64) -> anyhow::Result<String> {
             continue;
         };
         let risk = MouldRisk::from_reading(r.temp_c, r.rh);
-        let (_, status) = crate::web::dashboard::status(Some(&r), d.last_seen_at, now);
+        let (_, status) = crate::web::dashboard::status(Some(&r), d.last_seen_at, &lim, now);
         parts.push(format!(
             "{}: {}\nTemperatuur {} °C, luchtvochtigheid {:.0} %\nKans op schimmel: {}\nLaatste meting: {} ({})",
             d.name,

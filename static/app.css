@@ -106,3 +106,6 @@ button.spaced { margin-top: 12px; }
 .steps { padding-left: 1.2em; }
 .steps li { margin: 10px 0; }
 .interval select { width: auto; }
+/* Grenswaarden: short number fields, no gap above the first heading. */
+.limits h2:first-of-type { margin-top: 0; }
+.limits input { max-width: 10em; }

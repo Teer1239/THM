@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Grenswaarden{% endblock %}
+{% block content %}
+<h1>Grenswaarden</h1>
+{% if let Some(error) = error %}<p class="msg error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(ok) = ok %}<p class="msg ok" role="status">{{ ok }}</p>{% endif %}
+
+<p>Hier stel je in wanneer er een melding komt. Het overzicht en de grafieken gebruiken dezelfde waarden.</p>
+
+<form method="post" action="/grenswaarden" class="card limits">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <h2>Temperatuur</h2>
+  <label for="temp_min">Melding als het kouder is dan (°C)</label>
+  <input id="temp_min" name="temp_min" type="text" inputmode="decimal" required value="{{ temp_min }}">
+  <p class="hint">Standaard {{ d_temp_min }} °C: daaronder kan het gaan vriezen. Tussen -10 en 15.</p>
+
+  <label for="temp_max">Melding als het warmer is dan (°C)</label>
+  <input id="temp_max" name="temp_max" type="text" inputmode="decimal" required value="{{ temp_max }}">
+  <p class="hint">Standaard {{ d_temp_max }} °C. Tussen 15 en 45.</p>
+
+  <h2>Vocht</h2>
+  <label for="humid_rh">Te vochtig vanaf (% luchtvochtigheid)</label>
+  <input id="humid_rh" name="humid_rh" type="text" inputmode="decimal" required value="{{ humid_rh }}">
+  <p class="hint">Standaard {{ d_humid_rh }} %. Buiten is het in Nederland vaak 75 tot 90 %, dus lager zetten geeft veel meldingen. Tussen 60 en 95.</p>
+
+  <label for="humid_hours">Melding na zoveel uur aan één stuk te vochtig</label>
+  <input id="humid_hours" name="humid_hours" type="number" inputmode="numeric" min="1" max="48" required value="{{ humid_hours }}">
+  <p class="hint">Standaard {{ d_humid_hours }} uur, zodat een open deur of een regenbui geen melding geeft.</p>
+
+  <label for="mould_days">Melding na zoveel dagen kans op schimmel "Hoog"</label>
+  <input id="mould_days" name="mould_days" type="number" inputmode="numeric" min="1" max="14" required value="{{ mould_days }}">
+  <p class="hint">Standaard {{ d_mould_days }} dagen. Schimmel heeft een paar dagen vocht nodig om te groeien.</p>
+
+  <h2>Verbinding</h2>
+  <label for="no_data">Melding als de sensor zo lang niets stuurt (minuten)</label>
+  <input id="no_data" name="no_data" type="number" inputmode="numeric" min="30" max="1440" required value="{{ no_data }}">
+  <p class="hint">Standaard {{ d_no_data }} minuten. Tussen 30 en 1440 (een dag).</p>
+
+  <button type="submit" class="spaced">Opslaan</button>
+</form>
+
+{% if !is_default %}
+<details>
+  <summary>Terug naar de standaardwaarden</summary>
+  <form method="post" action="/grenswaarden/standaard">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="quiet" type="submit">Ja, zet alles terug</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

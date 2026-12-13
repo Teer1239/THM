@@ -15,6 +15,9 @@
     <nav aria-label="Hoofdmenu">
       <a href="/" {% if nav.current == "overzicht" %}aria-current="page"{% endif %}>Overzicht</a>
       <a href="/geschiedenis" {% if nav.current == "geschiedenis" %}aria-current="page"{% endif %}>Geschiedenis</a>
+      {% if nav.can_set_limits %}
+      <a href="/grenswaarden" {% if nav.current == "grenswaarden" %}aria-current="page"{% endif %}>Grenswaarden</a>
+      {% endif %}
       {% if nav.is_admin %}
       <a href="/gebruikers" {% if nav.current == "gebruikers" %}aria-current="page"{% endif %}>Gebruikers</a>
       <a href="/apparaten" {% if nav.current == "apparaten" %}aria-current="page"{% endif %}>Apparaten</a>

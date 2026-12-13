@@ -7,8 +7,9 @@
 use super::{Auth, Nav, local_time, render, server_error};
 use crate::{
     AppState,
-    climate::{self, MouldRisk, defaults},
+    climate::{self, MouldRisk},
     devices::{self, Device},
+    limits::{self, Limits},
     readings::{self, Reading},
     weather,
 };
@@ -81,22 +82,27 @@ impl Light {
 }
 
 /// Works out the status from the newest reading and the last contact.
-/// Uses the same default limits as the Telegram alerts will.
-pub fn status(latest: Option<&Reading>, last_seen: Option<i64>, now: i64) -> (Light, &'static str) {
+/// Uses the same limits as the Telegram alerts.
+pub fn status(
+    latest: Option<&Reading>,
+    last_seen: Option<i64>,
+    lim: &Limits,
+    now: i64,
+) -> (Light, &'static str) {
     let silent_for = last_seen.map(|t| now - t);
     let (Some(r), Some(silent)) = (latest, silent_for) else {
         return (Light::Alarm, "Nog geen metingen ontvangen");
     };
-    if silent > defaults::NO_DATA_MINUTES * 60 {
+    if silent > lim.no_data_minutes * 60 {
         return (Light::Alarm, "Geen verbinding met de sensor");
     }
-    if r.temp_c < defaults::TEMP_MIN_C {
+    if r.temp_c < lim.temp_min_c {
         return (Light::Alarm, "Te koud: kans op vorst");
     }
-    if r.temp_c > defaults::TEMP_MAX_C {
+    if r.temp_c > lim.temp_max_c {
         return (Light::Alarm, "Te warm");
     }
-    if r.rh >= defaults::HUMID_ALERT_RH {
+    if r.rh >= lim.humid_rh {
         return (Light::Alarm, "Te vochtig");
     }
     if MouldRisk::from_reading(r.temp_c, r.rh) == MouldRisk::Hoog {
@@ -168,8 +174,12 @@ pub async fn home(
         Ok(r) => r,
         Err(err) => return server_error(err),
     };
+    let lim = match limits::load(&state.db).await {
+        Ok(l) => l,
+        Err(err) => return server_error(err),
+    };
     let now = devices::now();
-    let (light, status_text) = status(latest.as_ref(), device.last_seen_at, now);
+    let (light, status_text) = status(latest.as_ref(), device.last_seen_at, &lim, now);
     let current = latest.map(|r| {
         let risk = MouldRisk::from_reading(r.temp_c, r.rh);
         Current {
@@ -362,6 +372,10 @@ pub async fn history_data(
         Ok(o) => o,
         Err(err) => return server_error(err),
     };
+    let lim = match limits::load(&state.db).await {
+        Ok(l) => l,
+        Err(err) => return server_error(err),
+    };
     // Round to one decimal: the sensor is not more precise, and it keeps the
     // download small on a phone.
     let round = |v: f64| (v * 10.0).round() / 10.0;
@@ -378,9 +392,9 @@ pub async fn history_data(
         "from": (now - range.secs()) * 1000,
         "to": now * 1000,
         "limits": {
-            "temp_min": defaults::TEMP_MIN_C,
-            "temp_max": defaults::TEMP_MAX_C,
-            "rh_high": defaults::HUMID_ALERT_RH,
+            "temp_min": lim.temp_min_c,
+            "temp_max": lim.temp_max_c,
+            "rh_high": lim.humid_rh,
         },
     }))
     .into_response()
@@ -460,20 +474,44 @@ mod tests {
     #[test]
     fn traffic_light() {
         let now = 10_000;
-        assert_eq!(status(None, None, now).0, Light::Alarm);
+        assert_eq!(status(None, None, &Limits::default(), now).0, Light::Alarm);
         assert_eq!(
-            status(Some(&r(10.0, 60.0)), Some(now - 60), now).0,
+            status(
+                Some(&r(10.0, 60.0)),
+                Some(now - 60),
+                &Limits::default(),
+                now
+            )
+            .0,
             Light::Goed
         );
         // Silent for more than an hour.
         assert_eq!(
-            status(Some(&r(10.0, 60.0)), Some(now - 3700), now).0,
+            status(
+                Some(&r(10.0, 60.0)),
+                Some(now - 3700),
+                &Limits::default(),
+                now
+            )
+            .0,
             Light::Alarm
         );
-        assert_eq!(status(Some(&r(1.0, 60.0)), Some(now), now).0, Light::Alarm);
-        assert_eq!(status(Some(&r(31.0, 60.0)), Some(now), now).0, Light::Alarm);
-        assert_eq!(status(Some(&r(10.0, 82.0)), Some(now), now).0, Light::Alarm);
-        assert_eq!(status(Some(&r(10.0, 77.0)), Some(now), now).0, Light::LetOp);
+        assert_eq!(
+            status(Some(&r(1.0, 60.0)), Some(now), &Limits::default(), now).0,
+            Light::Alarm
+        );
+        assert_eq!(
+            status(Some(&r(31.0, 60.0)), Some(now), &Limits::default(), now).0,
+            Light::Alarm
+        );
+        assert_eq!(
+            status(Some(&r(10.0, 82.0)), Some(now), &Limits::default(), now).0,
+            Light::Alarm
+        );
+        assert_eq!(
+            status(Some(&r(10.0, 77.0)), Some(now), &Limits::default(), now).0,
+            Light::LetOp
+        );
     }
 
     #[test]
