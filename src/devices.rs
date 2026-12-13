@@ -21,6 +21,20 @@ pub struct Device {
     pub last_seen_at: Option<i64>,
     pub battery_v: Option<f64>,
     pub rssi_dbm: Option<i64>,
+    /// Seconds between uploads. Sent back to the device after every upload.
+    pub interval_s: i64,
+}
+
+/// Shortest and longest upload interval the admin may set (1 minute to 24 hours).
+pub const MIN_INTERVAL_S: i64 = 60;
+pub const MAX_INTERVAL_S: i64 = 24 * 3600;
+
+/// One upload's battery voltage and signal strength.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Report {
+    pub at: i64,
+    pub battery_v: Option<f64>,
+    pub rssi_dbm: Option<i64>,
 }
 
 /// Makes a new random key: 32 random bytes written as 64 hex characters.
@@ -89,7 +103,7 @@ pub async fn revoke(db: &SqlitePool, name: &str) -> anyhow::Result<()> {
 
 pub async fn list(db: &SqlitePool) -> anyhow::Result<Vec<Device>> {
     Ok(sqlx::query_as::<_, Device>(
-        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm
+        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm, interval_s
          FROM devices ORDER BY name",
     )
     .fetch_all(db)
@@ -99,10 +113,64 @@ pub async fn list(db: &SqlitePool) -> anyhow::Result<Vec<Device>> {
 /// Finds the active (not revoked) device that owns this key, if any.
 pub async fn find_by_key(db: &SqlitePool, key: &str) -> anyhow::Result<Option<Device>> {
     Ok(sqlx::query_as::<_, Device>(
-        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm
+        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm, interval_s
          FROM devices WHERE key_hash = ? AND revoked_at IS NULL",
     )
     .bind(hash_key(key))
     .fetch_optional(db)
     .await?)
+}
+
+/// Sets how often a device should upload. The device hears about it in the
+/// answer to its next upload.
+pub async fn set_interval(db: &SqlitePool, id: i64, interval_s: i64) -> anyhow::Result<()> {
+    if !(MIN_INTERVAL_S..=MAX_INTERVAL_S).contains(&interval_s) {
+        bail!("interval must be between {MIN_INTERVAL_S} and {MAX_INTERVAL_S} seconds");
+    }
+    let result = sqlx::query("UPDATE devices SET interval_s = ? WHERE id = ?")
+        .bind(interval_s)
+        .bind(id)
+        .execute(db)
+        .await?;
+    if result.rows_affected() == 0 {
+        bail!("no device with id {id}");
+    }
+    Ok(())
+}
+
+pub async fn find_by_name(db: &SqlitePool, name: &str) -> anyhow::Result<Option<Device>> {
+    Ok(sqlx::query_as::<_, Device>(
+        "SELECT id, name, created_at, revoked_at, last_seq, last_seen_at, battery_v, rssi_dbm, interval_s
+         FROM devices WHERE name = ?",
+    )
+    .bind(name)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// The latest battery and signal reports of a device, newest first.
+pub async fn recent_reports(
+    db: &SqlitePool,
+    device_id: i64,
+    limit: i64,
+) -> anyhow::Result<Vec<Report>> {
+    Ok(sqlx::query_as::<_, Report>(
+        "SELECT at, battery_v, rssi_dbm FROM device_reports
+         WHERE device_id = ? ORDER BY at DESC, id DESC LIMIT ?",
+    )
+    .bind(device_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Signal strength in words, for the admin page. The limits are typical for
+/// LTE-M / NB-IoT modules; below about -110 dBm uploads start to fail.
+pub fn signal_label(rssi_dbm: i64) -> &'static str {
+    match rssi_dbm {
+        r if r >= -85 => "Uitstekend",
+        r if r >= -95 => "Goed",
+        r if r >= -105 => "Matig",
+        _ => "Zwak",
+    }
 }

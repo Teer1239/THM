@@ -42,12 +42,33 @@ All responses are JSON.
 
 | Status | Meaning | Body |
 | --- | --- | --- |
-| 200 | Stored | `{"stored": 2, "duplicates": 0}`. A reading with a timestamp the server already has is counted as a duplicate and skipped. |
+| 200 | Stored | `{"stored": 2, "duplicates": 0, "settings": {"interval_s": 900}}`. A reading with a timestamp the server already has is counted as a duplicate and skipped. See [Settings](#settings). |
 | 400 | Malformed body or values out of range | `{"error": "..."}` |
 | 401 | Missing, wrong or revoked key | `{"error": "..."}` |
 | 409 | `seq` not higher than the last accepted one | `{"error": "seq already used"}` |
 | 413 | Body too large | |
 | 429 | More than 60 uploads in the last hour | `{"error": "too many uploads"}` |
+
+## Settings
+
+Every 200 answer carries the settings the admin chose for this device on the
+"Apparaten" page. The device should store them and use them from then on, so
+they can be changed without visiting the storage unit.
+
+| Setting | Meaning |
+| --- | --- |
+| `interval_s` | Seconds to wait before the next upload, 60 to 86400. Default 900 (15 minutes). |
+
+New settings may be added later; a device should ignore settings it does not
+know.
+
+## Battery and signal
+
+`battery_v` and `rssi_dbm` are stored with every upload that sends them, and
+shown as a history to the admin. Send them whenever the module can measure
+them; they help find a weak battery or a bad antenna position.
+
+## Retries
 
 A device should retry on network errors, 429 and 5xx (with a growing delay),
 and keep the readings until it gets a 200. It should not retry 400, 401 or 409

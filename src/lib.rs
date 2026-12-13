@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod climate;
 pub mod db;
 pub mod devices;
 pub mod rate_limit;

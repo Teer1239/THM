@@ -450,3 +450,102 @@ async fn user_text_is_escaped() {
     assert!(!page.body.contains("<script>alert(1)</script>"));
     assert!(page.body.contains("&#60;script&#62;") || page.body.contains("&lt;script&gt;"));
 }
+
+#[tokio::test]
+async fn admin_sees_devices_and_changes_interval() {
+    let (app, pool) = setup().await;
+    let _key = storage_monitor::devices::add(&pool, "opslag-1")
+        .await
+        .unwrap();
+    let admin = admin_cookie(&app).await;
+
+    let page = send(&app, "GET", "/apparaten", &admin, &[]).await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("opslag-1"));
+    assert!(page.body.contains("elke 15 min"));
+
+    let id = storage_monitor::devices::find_by_name(&pool, "opslag-1")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let path = format!("/apparaten/{id}/interval");
+    let csrf = page.csrf();
+
+    // Out of range: friendly error, nothing changed.
+    let r = send(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        &[("csrf", &csrf), ("minutes", "0")],
+    )
+    .await;
+    assert_eq!(r.location, "/apparaten?e=interval");
+    let r = send(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        &[("csrf", &csrf), ("minutes", "abc")],
+    )
+    .await;
+    assert_eq!(r.location, "/apparaten?e=interval");
+
+    let r = send(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        &[("csrf", &csrf), ("minutes", "30")],
+    )
+    .await;
+    assert_eq!(r.location, "/apparaten?ok=interval");
+    let d = storage_monitor::devices::find_by_name(&pool, "opslag-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(d.interval_s, 1800);
+
+    // Without the CSRF token nothing happens.
+    let r = send(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        &[("csrf", "x"), ("minutes", "5")],
+    )
+    .await;
+    assert_eq!(r.status, 403);
+
+    let log = send(&app, "GET", "/logboek", &admin, &[]).await;
+    assert!(log.body.contains("Meetinterval gewijzigd"));
+}
+
+#[tokio::test]
+async fn devices_page_is_admin_only() {
+    let (app, _) = setup().await;
+    let admin = admin_cookie(&app).await;
+    let pw = create_user(&app, &admin, "kijker1", "viewer").await;
+    let viewer = login(&app, "kijker1", &pw).await.cookie();
+    // Viewer must first pick a new password; after that the page is still off-limits.
+    let page = send(&app, "GET", "/wachtwoord", &viewer, &[]).await;
+    let new_pw = "een nieuw wachtwoord 42";
+    send(
+        &app,
+        "POST",
+        "/wachtwoord",
+        &viewer,
+        &[
+            ("csrf", &page.csrf()),
+            ("current", &pw),
+            ("new", new_pw),
+            ("repeat", new_pw),
+        ],
+    )
+    .await;
+    let viewer = login(&app, "kijker1", new_pw).await.cookie();
+    let r = send(&app, "GET", "/apparaten", &viewer, &[]).await;
+    assert_eq!(r.status, 403);
+    assert!(!r.body.contains("dBm"));
+}

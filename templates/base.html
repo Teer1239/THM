@@ -16,6 +16,7 @@
       <a href="/" {% if nav.current == "overzicht" %}aria-current="page"{% endif %}>Overzicht</a>
       {% if nav.is_admin %}
       <a href="/gebruikers" {% if nav.current == "gebruikers" %}aria-current="page"{% endif %}>Gebruikers</a>
+      <a href="/apparaten" {% if nav.current == "apparaten" %}aria-current="page"{% endif %}>Apparaten</a>
       <a href="/logboek" {% if nav.current == "logboek" %}aria-current="page"{% endif %}>Logboek</a>
       {% endif %}
       <a href="/wachtwoord" {% if nav.current == "wachtwoord" %}aria-current="page"{% endif %}>Wachtwoord</a>

@@ -145,3 +145,52 @@ async fn duplicate_timestamps_are_skipped_not_errors() {
     assert_eq!(resp["duplicates"], 1);
     assert_eq!(count(&pool).await, 1);
 }
+
+#[tokio::test]
+async fn answer_carries_settings_and_battery_history_is_kept() {
+    let (app, pool, key) = setup().await;
+    let body = json!({
+        "seq": 1,
+        "readings": [{ "t": now_iso(0), "temp_c": 6.4, "rh": 71.2 }],
+        "battery_v": 3.61,
+        "rssi_dbm": -97
+    });
+    let (status, resp) = post(&app, Some(&key), body).await;
+    assert_eq!(status, 200, "{resp}");
+    assert_eq!(resp["settings"]["interval_s"], 900);
+
+    // An upload without battery or signal adds no history row.
+    let body = json!({ "seq": 2, "readings": [{ "temp_c": 6.0, "rh": 70.0 }] });
+    assert_eq!(post(&app, Some(&key), body).await.0, 200);
+
+    let d = devices::find_by_name(&pool, "test-sensor")
+        .await
+        .unwrap()
+        .unwrap();
+    let reports = devices::recent_reports(&pool, d.id, 10).await.unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].battery_v, Some(3.61));
+    assert_eq!(reports[0].rssi_dbm, Some(-97));
+
+    // A new interval reaches the device with its next upload.
+    devices::set_interval(&pool, d.id, 1800).await.unwrap();
+    let body = json!({ "seq": 3, "readings": [{ "temp_c": 6.0, "rh": 70.0 }] });
+    let (_, resp) = post(&app, Some(&key), body).await;
+    assert_eq!(resp["settings"]["interval_s"], 1800);
+}
+
+#[tokio::test]
+async fn interval_must_be_sensible() {
+    let (_, pool, _) = setup().await;
+    let d = devices::find_by_name(&pool, "test-sensor")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(devices::set_interval(&pool, d.id, 59).await.is_err());
+    assert!(
+        devices::set_interval(&pool, d.id, 24 * 3600 + 1)
+            .await
+            .is_err()
+    );
+    assert!(devices::set_interval(&pool, d.id, 60).await.is_ok());
+}

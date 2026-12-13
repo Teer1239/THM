@@ -191,6 +191,19 @@ async fn upload_readings(
         return Err(ApiError::new(StatusCode::CONFLICT, "seq already used"));
     }
 
+    // Keep a history of battery and signal, when the device sent them.
+    if req.battery_v.is_some() || req.rssi_dbm.is_some() {
+        sqlx::query(
+            "INSERT INTO device_reports (device_id, at, battery_v, rssi_dbm) VALUES (?, ?, ?, ?)",
+        )
+        .bind(device.id)
+        .bind(now)
+        .bind(req.battery_v)
+        .bind(req.rssi_dbm)
+        .execute(&mut *tx)
+        .await?;
+    }
+
     let mut stored = 0;
     for (t, temp_c, rh) in &readings {
         // `OR IGNORE`: a reading for a moment we already have is skipped, not an error.
@@ -213,5 +226,8 @@ async fn upload_readings(
     Ok(Json(json!({
         "stored": stored,
         "duplicates": readings.len() as u64 - stored,
+        // Settings the admin chose for this device. The device should use
+        // them from now on, so they can be changed without a visit.
+        "settings": { "interval_s": device.interval_s },
     })))
 }

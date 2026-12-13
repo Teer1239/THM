@@ -55,3 +55,13 @@ details summary { cursor: pointer; color: var(--bad); min-height: 44px; display:
   table.stack td { display: block; border: 0; padding: 4px 0; }
   table.stack td[data-label]::before { content: attr(data-label) ": "; color: var(--soft); font-size: 15px; }
 }
+/* Apparaten page */
+.device { margin-bottom: 20px; }
+.device h2 { margin-top: 0; }
+.facts { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); margin: 0 0 16px; }
+.facts dt { color: var(--soft); font-size: 15px; }
+.facts dd { margin: 0; font-weight: 600; }
+details summary.plain { color: var(--accent); }
+.interval { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; }
+.interval label { margin: 0; }
+.interval input { width: 6.5em; }
