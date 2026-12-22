@@ -105,6 +105,8 @@
     };
     var out = data.outside || { t: [], temp: [], rh: [] };
     var hasOutside = out.t.length > 0;
+    // No sensor readings in this period: draw only the outside weather.
+    var hasInside = data.t.length > 0;
     var outPairs = function (values) {
       return out.t.map(function (t, i) { return [t, values[i]]; });
     };
@@ -124,7 +126,7 @@
     tOpt.xAxis.min = data.from; tOpt.xAxis.max = data.to;
     tOpt.grid.right = narrow ? 16 : 96;
     tOpt.legend = { top: 0, left: 8, textStyle: { color: c.ink }, itemWidth: 18 };
-    tOpt.series = [
+    tOpt.series = !hasInside ? [] : [
       lineSeries(hasOutside ? "Binnen" : "Temperatuur", pairs(data.temp), c.s1, {
         markLine: {
           symbol: "none", silent: true,
@@ -145,7 +147,7 @@
     var hOpt = base(c, "%", true);
     hOpt.xAxis.min = data.from; hOpt.xAxis.max = data.to;
     hOpt.grid.right = narrow ? 16 : 96;
-    hOpt.series = [
+    hOpt.series = !hasInside ? [] : [
       lineSeries("Binnen", pairs(data.rh), c.s1, {
         endLabel: { show: !narrow && hasOutside, formatter: "Binnen", color: c.ink, fontSize: 12 },
         markLine: {

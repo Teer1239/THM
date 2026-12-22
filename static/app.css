@@ -95,6 +95,7 @@ details summary.plain { color: var(--accent); }
 .chip { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-decoration: none; }
 .chip[aria-current=page] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .chip.download { margin-left: auto; color: var(--accent); border-color: var(--accent); }
+.no-sensor { margin: 0 0 16px; }
 .chart-card { margin-bottom: 16px; padding: 16px 12px 8px; }
 .chart-card h2 { margin: 0 8px; }
 .chart-card .hint { margin: 2px 8px 0; }

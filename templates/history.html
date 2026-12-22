@@ -15,30 +15,33 @@
   {% endif %}
 </div>
 
-{% if !has_device %}
+{% if !has_device && !has_outside %}
 <div class="card"><p>Er zijn nog geen metingen.</p></div>
 {% else %}
 <nav class="ranges" aria-label="Periode">
   {% for r in ranges %}
   <a class="chip" href="/geschiedenis?apparaat={{ device_id }}&amp;bereik={{ r.0 }}" {% if r.0 == range %}aria-current="page"{% endif %}>{{ r.1 }}</a>
   {% endfor %}
-  <a class="chip download" href="/geschiedenis/export.csv?apparaat={{ device_id }}&amp;bereik={{ range }}" download>Download (CSV)</a>
+  {% if has_device %}<a class="chip download" href="/geschiedenis/export.csv?apparaat={{ device_id }}&amp;bereik={{ range }}" download>Download (CSV)</a>{% endif %}
 </nav>
 
-{% if let Some(s) = stats %}
+{% if stats.is_some() || has_outside %}
+{% if stats.is_none() %}
+<p class="no-sensor">Geen metingen van de sensor in deze periode. Je ziet alleen het weer buiten.</p>
+{% endif %}
 <div class="card chart-card">
   <h2>Temperatuur</h2>
-  <p class="hint">Laagste {{ s.0.min }} °C · hoogste {{ s.0.max }} °C · gemiddeld {{ s.0.avg }} °C</p>
-  <div id="grafiek-temp" class="chart" role="img" aria-label="Grafiek van de temperatuur en het dauwpunt"></div>
+  {% if let Some(s) = stats %}<p class="hint">Laagste {{ s.0.min }} °C · hoogste {{ s.0.max }} °C · gemiddeld {{ s.0.avg }} °C</p>{% endif %}
+  <div id="grafiek-temp" class="chart" role="img" aria-label="{% if stats.is_some() %}Grafiek van de temperatuur en het dauwpunt{% else %}Grafiek van de temperatuur buiten{% endif %}"></div>
 </div>
 <div class="card chart-card">
   <h2>Luchtvochtigheid</h2>
-  <p class="hint">Laagste {{ s.1.min }} % · hoogste {{ s.1.max }} % · gemiddeld {{ s.1.avg }} %</p>
-  <div id="grafiek-rh" class="chart" role="img" aria-label="Grafiek van de luchtvochtigheid"></div>
+  {% if let Some(s) = stats %}<p class="hint">Laagste {{ s.1.min }} % · hoogste {{ s.1.max }} % · gemiddeld {{ s.1.avg }} %</p>{% endif %}
+  <div id="grafiek-rh" class="chart" role="img" aria-label="{% if stats.is_some() %}Grafiek van de luchtvochtigheid{% else %}Grafiek van de luchtvochtigheid buiten{% endif %}"></div>
 </div>
-<p class="hint">Sleep de schuif onder de grafiek of knijp met twee vingers om in te zoomen. Het <strong>dauwpunt</strong> is de temperatuur waarbij vocht neerslaat; komt de temperatuur daar dichtbij, dan worden spullen nat.{% if has_outside %} De grijze lijn is het weer buiten in de buurt (bron: <a href="https://open-meteo.com/">Open-Meteo</a>, KNMI-model).{% endif %}</p>
+<p class="hint">Sleep de schuif onder de grafiek of knijp met twee vingers om in te zoomen.{% if stats.is_some() %} Het <strong>dauwpunt</strong> is de temperatuur waarbij vocht neerslaat; komt de temperatuur daar dichtbij, dan worden spullen nat.{% endif %}{% if has_outside %} De grijze lijn is het weer buiten in de buurt (bron: <a href="https://open-meteo.com/">Open-Meteo</a>, KNMI-model).{% endif %}</p>
 <div id="grafiek-data" data-url="/geschiedenis/data?apparaat={{ device_id }}&amp;bereik={{ range }}" hidden></div>
-<noscript><p class="msg error">Zet JavaScript aan om de grafiek te zien. De cijfers hierboven en de CSV-download werken ook zonder.</p></noscript>
+<noscript><p class="msg error">Zet JavaScript aan om de grafiek te zien. {% if stats.is_some() %}De cijfers hierboven en de CSV-download werken ook zonder.{% endif %}</p></noscript>
 <script src="/static/echarts.min.js"></script>
 <script src="/static/echarts-nl.js"></script>
 <script src="/static/history.js"></script>

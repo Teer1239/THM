@@ -83,7 +83,8 @@ unit (from [Open-Meteo](https://open-meteo.com), KNMI model, free, no key).
 Copy `.env.example` to `.env` next to `compose.yaml`, fill in the latitude
 and longitude, and restart with `docker compose up -d`. `.env` is not
 committed, so the location stays private. The Pi needs outgoing internet
-access to `api.open-meteo.com`.
+access to `api.open-meteo.com`. The weather is fetched and shown whether or
+not a sensor is sending readings.
 
 ## Telegram
 
