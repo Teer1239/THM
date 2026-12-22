@@ -27,7 +27,7 @@
 
 {% if stats.is_some() || has_outside %}
 {% if stats.is_none() %}
-<div class="card"><p>Geen metingen van de sensor in deze periode. Je ziet alleen het weer buiten.</p></div>
+<p class="no-sensor">Geen metingen van de sensor in deze periode. Je ziet alleen het weer buiten.</p>
 {% endif %}
 <div class="card chart-card">
   <h2>Temperatuur</h2>
