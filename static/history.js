@@ -11,6 +11,8 @@
   var rhEl = document.getElementById("grafiek-rh");
   if (!holder || !tempEl || !rhEl || !window.echarts) return;
 
+  var MIN_ZOOM_MS = 3 * 60 * 60 * 1000;
+
   // Dutch number format: 18,4
   function nl(v, digits) {
     if (v === null || v === undefined) return "–";
@@ -83,15 +85,22 @@
       },
       yAxis: {
         type: "value", scale: true,
+        minInterval: 1, // labels are whole numbers, so never show one twice
         axisLabel: { color: c.soft, formatter: function (v) { return nl(v, 0) + " " + unit; } },
         splitLine: { lineStyle: { color: c.line, opacity: 0.6 } },
       },
-      dataZoom: showSlider
-        ? [{ type: "inside", filterMode: "none" },
-           { type: "slider", height: 28, bottom: 12, filterMode: "none",
-             borderColor: c.line, textStyle: { color: c.soft },
-             labelFormatter: function (ms) { return when(ms); } }]
-        : [{ type: "inside", filterMode: "none" }],
+      // Both charts need the same zoom controls in the same order: connected
+      // charts match them by position. A chart without a visible slider still
+      // has a hidden one, otherwise it ignores the slider of the other chart.
+      // "filter" makes the vertical scale fit the values of the zoomed period.
+      // It drops readings outside that period, so keep at least 3 hours in view:
+      // zooming in between two readings would leave an empty chart.
+      dataZoom: [
+        { type: "inside", filterMode: "filter", minValueSpan: MIN_ZOOM_MS },
+        { type: "slider", show: showSlider, height: 28, bottom: 12, filterMode: "filter", minValueSpan: MIN_ZOOM_MS,
+          borderColor: c.line, textStyle: { color: c.soft },
+          labelFormatter: function (ms) { return when(ms); } },
+      ],
     };
   }
 
