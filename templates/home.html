@@ -7,6 +7,8 @@
   <p>Er is nog geen sensor gekoppeld, dus er zijn nog geen metingen.</p>
   {% if is_admin %}<p class="hint">Voeg een sensor toe op de Pi met <code>storage-monitor device add &lt;naam&gt;</code>.</p>{% endif %}
 </div>
+{% if let Some(o) = outside %}<p class="hint">Buiten: {{ o }}</p>
+<p><a class="button" href="/geschiedenis">Bekijk de geschiedenis</a></p>{% endif %}
 {% else %}
 <div class="title-row">
   <h1>{{ device_name }}</h1>
@@ -40,6 +42,8 @@
   </div>
 </div>
 <p class="hint">Laatste meting: {{ c.measured }} ({{ c.measured_ago }}){% if let Some(o) = outside %} · Buiten: {{ o }}{% endif %}</p>
+{% else if let Some(o) = outside %}
+<p class="hint">Buiten: {{ o }}</p>
 {% endif %}
 
 <p><a class="button" href="/geschiedenis?apparaat={{ device_id }}">Bekijk de geschiedenis</a></p>

@@ -739,6 +739,77 @@ async fn history_chart_data_and_csv() {
     assert!(lines[3].ends_with(";Verhoogd"));
 }
 
+/// Outside weather is fetched by the server itself, so it must stay visible
+/// when the sensor is silent, or when there is no sensor at all.
+#[tokio::test]
+async fn outside_weather_is_shown_without_sensor_readings() {
+    let (app, pool) = setup().await;
+    let admin = admin_cookie(&app).await;
+
+    // Nothing at all: a plain message, no chart.
+    let page = send(&app, "GET", "/geschiedenis", &admin, &[]).await;
+    assert!(page.body.contains("Er zijn nog geen metingen."));
+    assert!(!page.body.contains("/static/history.js"));
+
+    let now = storage_monitor::devices::now();
+    storage_monitor::weather::store(
+        &pool,
+        &[storage_monitor::weather::OutsideReading {
+            at: now - 1800,
+            temp_c: 3.2,
+            rh: 91.0,
+        }],
+    )
+    .await
+    .unwrap();
+
+    // First without any device, then with one whose last reading is 10 days old.
+    for with_device in [false, true] {
+        if with_device {
+            device_with_readings(&pool, &[(10 * 86_400, 9.0, 60.0)]).await;
+        }
+        for range in ["24u", "7d"] {
+            let path = format!("/geschiedenis?bereik={range}");
+            let page = send(&app, "GET", &path, &admin, &[]).await;
+            assert_eq!(page.status, 200);
+            assert!(page.body.contains("/static/history.js"), "{}", page.body);
+            assert!(page.body.contains("Je ziet alleen het weer buiten"));
+            assert!(page.body.contains("Open-Meteo"));
+            assert!(!page.body.contains("Laagste"));
+
+            let path = format!("/geschiedenis/data?bereik={range}");
+            let data = send(&app, "GET", &path, &admin, &[]).await;
+            let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+            assert_eq!(json["t"].as_array().unwrap().len(), 0);
+            assert_eq!(json["outside"]["temp"][0], 3.2);
+            assert!(json["from"].is_i64());
+        }
+        let home = send(&app, "GET", "/", &admin, &[]).await;
+        assert!(home.body.contains("Buiten: 3,2 °C en 91 %"));
+    }
+}
+
+/// A sensor that is registered but never sent anything: same rule.
+#[tokio::test]
+async fn overview_shows_outside_weather_before_the_first_reading() {
+    let (app, pool) = setup().await;
+    device_with_readings(&pool, &[]).await;
+    storage_monitor::weather::store(
+        &pool,
+        &[storage_monitor::weather::OutsideReading {
+            at: storage_monitor::devices::now() - 1800,
+            temp_c: 3.2,
+            rh: 91.0,
+        }],
+    )
+    .await
+    .unwrap();
+    let admin = admin_cookie(&app).await;
+    let home = send(&app, "GET", "/", &admin, &[]).await;
+    assert!(home.body.contains("Nog geen metingen ontvangen"));
+    assert!(home.body.contains("Buiten: 3,2 °C en 91 %"));
+}
+
 #[tokio::test]
 async fn dashboard_needs_login() {
     let (app, _) = setup().await;

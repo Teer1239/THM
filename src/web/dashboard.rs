@@ -157,6 +157,16 @@ pub async fn home(
     };
     let nav = auth.nav("overzicht");
     let is_admin = auth.user.is_admin();
+    let now = devices::now();
+    // Does not depend on the sensor: shown even when no sensor is connected.
+    // Only show outside weather that is less than 3 hours old.
+    let outside = match weather::latest(&state.db).await {
+        Ok(Some(o)) if now - o.at < 3 * 3600 => {
+            Some(format!("{} °C en {:.0} %", nl1(o.temp_c), o.rh))
+        }
+        Ok(_) => None,
+        Err(err) => return server_error(err),
+    };
     let Some(device) = device else {
         return render(&HomePage {
             nav,
@@ -167,7 +177,7 @@ pub async fn home(
             light: "",
             status_text: "",
             current: None,
-            outside: None,
+            outside,
             is_admin,
         });
     };
@@ -179,7 +189,6 @@ pub async fn home(
         Ok(l) => l,
         Err(err) => return server_error(err),
     };
-    let now = devices::now();
     let (light, status_text) = status(
         latest.as_ref(),
         device.last_seen_at,
@@ -203,14 +212,6 @@ pub async fn home(
             mould_advice: risk.advice(),
         }
     });
-    // Only show outside weather that is less than 3 hours old.
-    let outside = match weather::latest(&state.db).await {
-        Ok(Some(o)) if now - o.at < 3 * 3600 => {
-            Some(format!("{} °C en {:.0} %", nl1(o.temp_c), o.rh))
-        }
-        Ok(_) => None,
-        Err(err) => return server_error(err),
-    };
     render(&HomePage {
         nav,
         outside,
@@ -290,7 +291,8 @@ struct HistoryPage {
     has_device: bool,
     range: &'static str,
     ranges: Vec<(&'static str, &'static str)>,
-    /// Temperature and humidity summary; `None` when there are no readings.
+    /// Summary of the sensor readings; `None` when there are none. The chart is
+    /// still shown then if there is outside weather.
     stats: Option<(Stat, Stat)>,
     /// Whether outside weather exists for this period (for the source note).
     has_outside: bool,
@@ -308,6 +310,12 @@ pub async fn history(
     };
     let ranges = Range::ALL.iter().map(|r| (r.code(), r.label())).collect();
     let nav = auth.nav("geschiedenis");
+    let now = devices::now();
+    // Does not depend on the sensor: the chart shows it even without readings.
+    let has_outside = match weather::between(&state.db, now - range.secs(), now).await {
+        Ok(o) => !o.is_empty(),
+        Err(err) => return server_error(err),
+    };
     let Some(device) = device else {
         return render(&HistoryPage {
             nav,
@@ -318,10 +326,9 @@ pub async fn history(
             range: range.code(),
             ranges,
             stats: None,
-            has_outside: false,
+            has_outside,
         });
     };
-    let now = devices::now();
     let rows = match readings::raw(&state.db, device.id, now - range.secs(), now).await {
         Ok(r) => r,
         Err(err) => return server_error(err),
@@ -340,10 +347,6 @@ pub async fn history(
             },
         )
     });
-    let has_outside = match weather::between(&state.db, now - range.secs(), now).await {
-        Ok(o) => !o.is_empty(),
-        Err(err) => return server_error(err),
-    };
     render(&HistoryPage {
         nav,
         device_id: device.id,
@@ -366,14 +369,17 @@ pub async fn history_data(
 ) -> Response {
     let range = Range::parse(q.bereik.as_deref());
     let device = match pick_device(&state, q.apparaat).await {
-        Ok((Some(d), _)) => d,
-        Ok((None, _)) => return Json(json!({ "t": [] })).into_response(),
+        Ok((device, _)) => device,
         Err(err) => return server_error(err),
     };
     let now = devices::now();
-    let rows = match readings::for_chart(&state.db, device.id, now - range.secs(), now).await {
-        Ok(r) => r,
-        Err(err) => return server_error(err),
+    // Without a sensor there is still outside weather to draw.
+    let rows = match device {
+        Some(d) => match readings::for_chart(&state.db, d.id, now - range.secs(), now).await {
+            Ok(r) => r,
+            Err(err) => return server_error(err),
+        },
+        None => Vec::new(),
     };
     let outside = match weather::between(&state.db, now - range.secs(), now).await {
         Ok(o) => o,
